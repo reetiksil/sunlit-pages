@@ -15,6 +15,7 @@ interface StoredComment {
   id: string;
   targetType: CommentTargetType;
   targetId: string;
+  parentId?: string | null;
   userId: string;
   userName: string;
   content: string;
@@ -184,6 +185,7 @@ interface SupabaseCommentRow {
   id: string;
   target_type: CommentTargetType;
   target_id: string;
+  parent_id?: string | null;
   user_id: string;
   user_name: string;
   content: string;
@@ -221,6 +223,7 @@ function mapSupabaseComment(
     id: row.id,
     targetType: row.target_type,
     targetId: row.target_id,
+    parentId: row.parent_id ?? null,
     userId: row.user_id,
     userName: row.user_name,
     content: row.content,
@@ -386,7 +389,7 @@ export async function listComments(
   if (supabaseAdmin) {
     const { data, count, error } = await supabaseAdmin
       .from("comments")
-      .select("id, target_type, target_id, user_id, user_name, content, created_at", {
+      .select("id, target_type, target_id, parent_id, user_id, user_name, content, created_at", {
         count: "exact",
       })
       .eq("target_type", targetType)
@@ -447,7 +450,7 @@ export async function listUserComments(
   if (supabaseAdmin) {
     const { data, count, error } = await supabaseAdmin
       .from("comments")
-      .select("id, target_type, target_id, user_id, user_name, content, created_at", {
+      .select("id, target_type, target_id, parent_id, user_id, user_name, content, created_at", {
         count: "exact",
       })
       .eq("user_id", userId)
@@ -497,15 +500,72 @@ export async function listUserComments(
   };
 }
 
+export async function getCommentById(
+  targetType: CommentTargetType,
+  targetId: string,
+  commentId: string
+): Promise<Comment | null> {
+  if (supabaseAdmin) {
+    const { data } = await supabaseAdmin
+      .from("comments")
+      .select("id, target_type, target_id, parent_id, user_id, user_name, content, created_at")
+      .eq("id", commentId)
+      .eq("target_type", targetType)
+      .eq("target_id", targetId)
+      .maybeSingle();
+    return data ? mapSupabaseComment(data as SupabaseCommentRow) : null;
+  }
+
+  const s = await load();
+  const list = s.comments[targetKey(targetType, targetId)] ?? [];
+  const found = list.find((c) => c.id === commentId);
+  return found
+    ? { ...found, ...computeSummary(s.reactions[targetKey("comment", found.id)]) }
+    : null;
+}
+
+export async function getUserCommentStats(
+  userId: string
+): Promise<{ totalComments: number; totalLikes: number; totalDislikes: number }> {
+  const { comments, total } = await listUserComments(userId, { limit: 50, offset: 0 });
+  let totalLikes = 0;
+  let totalDislikes = 0;
+  for (const c of comments) {
+    totalLikes += c.likeCount;
+    totalDislikes += c.dislikeCount;
+  }
+  return { totalComments: total, totalLikes, totalDislikes };
+}
+
+export async function listRecentCommentTimestamps(sinceIso: string): Promise<string[]> {
+  if (supabaseAdmin) {
+    const { data } = await supabaseAdmin
+      .from("comments")
+      .select("created_at")
+      .gte("created_at", sinceIso);
+    return ((data ?? []) as Array<{ created_at: string }>).map((r) => r.created_at);
+  }
+  const s = await load();
+  const out: string[] = [];
+  for (const list of Object.values(s.comments)) {
+    for (const c of list) {
+      if (c.createdAt >= sinceIso) out.push(c.createdAt);
+    }
+  }
+  return out;
+}
+
 export async function addComment(input: {
   id: string;
   targetType: CommentTargetType;
   targetId: string;
+  parentId?: string | null;
   userId: string;
   userName: string;
   content: string;
 }): Promise<Comment> {
   const createdAt = new Date().toISOString();
+  const parentId = input.parentId ?? null;
 
   if (supabaseAdmin) {
     const { data, error } = await supabaseAdmin
@@ -514,12 +574,13 @@ export async function addComment(input: {
         id: input.id,
         target_type: input.targetType,
         target_id: input.targetId,
+        parent_id: parentId,
         user_id: input.userId,
         user_name: input.userName,
         content: input.content,
         created_at: createdAt,
       })
-      .select("id, target_type, target_id, user_id, user_name, content, created_at")
+      .select("id, target_type, target_id, parent_id, user_id, user_name, content, created_at")
       .single();
 
     if (error || !data) {
@@ -537,6 +598,7 @@ export async function addComment(input: {
       id: input.id,
       targetType: input.targetType,
       targetId: input.targetId,
+      parentId,
       userId: input.userId,
       userName: input.userName,
       content: input.content,

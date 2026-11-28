@@ -166,6 +166,7 @@ function mapSupabaseGenre(r: SupabaseGenreRow): Genre {
 
 async function findSupabaseBook(bookIdOrSlug: string): Promise<Book | null> {
   if (!supabaseAdmin) return null;
+  await ensureSupabaseCatalogSeeded();
   const { data, error } = await supabaseAdmin
     .from("books")
     .select(BOOK_COLS)
@@ -178,8 +179,90 @@ async function findSupabaseBook(bookIdOrSlug: string): Promise<Book | null> {
   return data ? mapSupabaseBook(data as SupabaseBookRow) : null;
 }
 
+let seedPromise: Promise<void> | null = null;
+
+/**
+ * Seeds the initial demo catalog (books, chapters, genres) into Supabase once
+ * if the database tables are completely empty. Never overwrites existing rows.
+ */
+export async function ensureSupabaseCatalogSeeded(): Promise<void> {
+  if (!supabaseAdmin) return;
+  if (seedPromise) return seedPromise;
+
+  seedPromise = (async () => {
+    try {
+      const [{ count: bookCount }, { count: genreCount }] = await Promise.all([
+        supabaseAdmin.from("books").select("id", { count: "exact", head: true }),
+        supabaseAdmin.from("genres").select("id", { count: "exact", head: true }),
+      ]);
+
+      if ((genreCount ?? 0) === 0 && SEED_GENRES.length > 0) {
+        await supabaseAdmin.from("genres").upsert(
+          SEED_GENRES.map((g) => ({
+            id: g.id,
+            slug: g.slug,
+            name: g.name,
+            description: g.description,
+            color_token: g.colorToken ?? "primary",
+          })),
+          { onConflict: "id", ignoreDuplicates: true }
+        );
+      }
+
+      if ((bookCount ?? 0) === 0 && SEED_BOOKS.length > 0) {
+        await supabaseAdmin.from("books").upsert(
+          SEED_BOOKS.map((b) => ({
+            id: b.id,
+            slug: b.slug,
+            title: b.title,
+            author: b.author,
+            blurb: b.blurb,
+            description: b.description,
+            status: b.status,
+            genres: b.genres,
+            rating: b.rating ?? 0,
+            views: b.views ?? 0,
+            featured: Boolean(b.featured),
+            weekly_rank: b.weeklyRank ?? null,
+            chapter_count: b.chapterCount ?? 0,
+            cover_style: b.coverStyle,
+            cover_image_url: b.coverImageUrl ?? null,
+            language: b.language ?? "English",
+            created_at: b.createdAt,
+            updated_at: b.updatedAt,
+          })),
+          { onConflict: "id", ignoreDuplicates: true }
+        );
+
+        const allSeedChapters = Object.values(SEED_CHAPTERS).flat();
+        if (allSeedChapters.length > 0) {
+          await supabaseAdmin.from("chapters").upsert(
+            allSeedChapters.map((c) => ({
+              id: c.id,
+              book_id: c.bookId,
+              number: c.number,
+              title: c.title,
+              content: c.content,
+              word_count: c.wordCount,
+              status: c.status,
+              published_at: c.publishedAt,
+            })),
+            { onConflict: "id", ignoreDuplicates: true }
+          );
+        }
+      }
+    } catch (err) {
+      console.error("[Supabase] ensureSupabaseCatalogSeeded error:", err);
+      seedPromise = null;
+    }
+  })();
+
+  return seedPromise;
+}
+
 export async function listBooks(): Promise<Book[]> {
   if (supabaseAdmin) {
+    await ensureSupabaseCatalogSeeded();
     const { data, error } = await supabaseAdmin
       .from("books")
       .select(BOOK_COLS)
@@ -195,6 +278,7 @@ export async function listBooks(): Promise<Book[]> {
 
 export async function listChapters(bookId: string): Promise<Chapter[]> {
   if (supabaseAdmin) {
+    await ensureSupabaseCatalogSeeded();
     const { data, error } = await supabaseAdmin
       .from("chapters")
       .select("id, book_id, number, title, content, word_count, status, published_at")
@@ -500,6 +584,7 @@ export async function recordBookView(bookId: string, ip: string): Promise<number
 
 export async function listGenres(): Promise<Genre[]> {
   if (supabaseAdmin) {
+    await ensureSupabaseCatalogSeeded();
     const { data, error } = await supabaseAdmin
       .from("genres")
       .select("id, slug, name, description, color_token")

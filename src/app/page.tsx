@@ -117,12 +117,14 @@ export default function HomePage() {
                   exit={{ opacity: 0, y: -8 }}
                   transition={{ duration: 0.35 }}
                 >
-                  <SvgCover
-                    title={featuredBooks[activeSlide].title}
-                    author={featuredBooks[activeSlide].author}
-                    styleConfig={featuredBooks[activeSlide].coverStyle}
-                    coverImageUrl={featuredBooks[activeSlide].coverImageUrl}
-                  />
+                  <Link href={`/book/${featuredBooks[activeSlide].slug}`} className="block group">
+                    <SvgCover
+                      title={featuredBooks[activeSlide].title}
+                      author={featuredBooks[activeSlide].author}
+                      styleConfig={featuredBooks[activeSlide].coverStyle}
+                      coverImageUrl={featuredBooks[activeSlide].coverImageUrl}
+                    />
+                  </Link>
                 </motion.div>
               </AnimatePresence>
             </div>
@@ -144,7 +146,12 @@ export default function HomePage() {
               </div>
 
               <h1 className="font-serif text-fluid-h1 font-semibold leading-tight text-text">
-                {featuredBooks[activeSlide].title}
+                <Link
+                  href={`/book/${featuredBooks[activeSlide].slug}`}
+                  className="hover:text-primary transition-colors"
+                >
+                  {featuredBooks[activeSlide].title}
+                </Link>
               </h1>
 
               <p className="text-sm font-medium text-text-muted">

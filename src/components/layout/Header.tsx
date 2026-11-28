@@ -3,10 +3,11 @@
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Search, Menu, X, Shield, LogOut, BookPlus } from "lucide-react";
+import { Search, Menu, X, Shield, LogOut, BookPlus, Bell, User as UserIcon } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import { siteConfig } from "@/config/site";
 import { ThemeToggle } from "./ThemeToggle";
-import { searchBooks } from "@/services/api";
+import { getUserNotifications, searchBooks } from "@/services/api";
 import { Book } from "@/types";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { RequestBookModal } from "@/components/book/RequestBookModal";
@@ -108,6 +109,14 @@ export function Header() {
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
   }, []);
+
+  const { data: notifSummary } = useQuery({
+    queryKey: ["user-notifications"],
+    enabled: mounted && Boolean(user) && !pathname.includes("/chapter/"),
+    queryFn: () => getUserNotifications(0, 5),
+    refetchInterval: 45_000,
+  });
+  const unreadNotifs = notifSummary?.unreadCount ?? 0;
 
   if (pathname.includes("/chapter/")) return null;
 
@@ -211,9 +220,27 @@ export function Header() {
               <span className="h-10 w-24" aria-hidden />
             ) : user ? (
               <>
-                <span className="max-w-[9rem] truncate text-xs font-semibold text-text-muted" title={user.email}>
-                  {user.name.split(" ")[0]}
-                </span>
+                <Link
+                  href="/profile?tab=notifications"
+                  className="relative icon-btn"
+                  aria-label="Notifications"
+                  title="Notifications"
+                >
+                  <Bell className="h-4 w-4" />
+                  {unreadNotifs > 0 && (
+                    <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold text-white">
+                      {unreadNotifs}
+                    </span>
+                  )}
+                </Link>
+                <Link
+                  href="/profile"
+                  className="inline-flex items-center gap-1.5 max-w-[9rem] truncate rounded-full px-2.5 py-1 text-xs font-semibold text-text-muted hover:bg-surface-soft hover:text-text transition-colors"
+                  title={`Profile (${user.email})`}
+                >
+                  <UserIcon className="h-3.5 w-3.5 text-primary shrink-0" aria-hidden />
+                  <span className="truncate">{user.name.split(" ")[0]}</span>
+                </Link>
                 <button type="button" onClick={signOut} className="btn btn-ghost btn-sm">
                   <LogOut className="h-3.5 w-3.5" aria-hidden /> Sign out
                 </button>
@@ -274,9 +301,19 @@ export function Header() {
                 </button>
               </>
             )}
-            <div className="mt-2 flex gap-2 border-t border-border pt-3">
+            <div className="mt-2 flex flex-col gap-2 border-t border-border pt-3">
               {user ? (
-                <button type="button" onClick={signOut} className="btn btn-ghost flex-1"><LogOut className="h-4 w-4" aria-hidden /> Sign out ({user.name.split(" ")[0]})</button>
+                <>
+                  <div className="flex gap-2">
+                    <Link href="/profile" className="btn btn-ghost flex-1 text-xs">
+                      <UserIcon className="h-3.5 w-3.5" aria-hidden /> Profile
+                    </Link>
+                    <Link href="/profile?tab=notifications" className="btn btn-ghost flex-1 text-xs">
+                      <Bell className="h-3.5 w-3.5" aria-hidden /> Alerts {unreadNotifs > 0 ? `(${unreadNotifs})` : ""}
+                    </Link>
+                  </div>
+                  <button type="button" onClick={signOut} className="btn btn-ghost flex-1"><LogOut className="h-4 w-4" aria-hidden /> Sign out ({user.name.split(" ")[0]})</button>
+                </>
               ) : (
                 <>
                   <Link href="/login" className="btn btn-ghost flex-1">Sign in</Link>

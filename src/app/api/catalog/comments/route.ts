@@ -2,7 +2,10 @@ import { NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { z } from "zod";
 import { getCurrentUser, json, sameOriginOrReject } from "@/lib/server/guard";
-import { addComment, deleteComment, listComments } from "@/lib/server/engagement";
+import { addComment, deleteComment, getCommentById, listComments } from "@/lib/server/engagement";
+import { resolveCommentTargets } from "@/lib/server/catalog";
+import { createNotifications, type CreateNotificationInput } from "@/lib/server/notifications";
+import { listUsers } from "@/lib/server/users";
 import { clientIp, rateLimitCheck } from "@/lib/server/rateLimit";
 import type { CommentTargetType } from "@/types";
 
@@ -11,6 +14,7 @@ export const dynamic = "force-dynamic";
 const createCommentSchema = z.object({
   targetType: z.enum(["book", "chapter"]),
   targetId: z.string().trim().min(1).max(120),
+  parentId: z.string().trim().min(1).max(120).optional().nullable(),
   content: z
     .string()
     .trim()
@@ -99,10 +103,81 @@ export async function POST(req: Request) {
       id: `cmt-${randomUUID()}`,
       targetType: parsed.data.targetType,
       targetId: parsed.data.targetId,
+      parentId: parsed.data.parentId ?? null,
       userId: user.id,
       userName: user.name,
       content: parsed.data.content,
     });
+
+    // Dispatch reply & @mention notifications asynchronously
+    void (async () => {
+      try {
+        const notificationsToCreate: CreateNotificationInput[] = [];
+        const notifiedIds = new Set<string>([user.id]);
+        const targets = await resolveCommentTargets([
+          { targetType: parsed.data.targetType, targetId: parsed.data.targetId },
+        ]);
+        const targetMeta = targets[`${parsed.data.targetType}:${parsed.data.targetId}`];
+        const href = targetMeta?.href;
+        const whereLabel = targetMeta?.label ?? "a discussion";
+
+        if (parsed.data.parentId) {
+          const parent = await getCommentById(
+            parsed.data.targetType,
+            parsed.data.targetId,
+            parsed.data.parentId
+          );
+          if (parent && !notifiedIds.has(parent.userId)) {
+            notifiedIds.add(parent.userId);
+            notificationsToCreate.push({
+              userId: parent.userId,
+              type: "reply",
+              actorId: user.id,
+              actorName: user.name,
+              title: `${user.name} replied to your comment`,
+              message: `On ${whereLabel}: "${parsed.data.content.slice(0, 140)}"`,
+              href,
+            });
+          }
+        }
+
+        const mentionMatches = Array.from(parsed.data.content.matchAll(/@([a-zA-Z0-9._-]{2,40})/g)).map(
+          (m) => m[1].toLowerCase()
+        );
+        if (mentionMatches.length > 0) {
+          const allUsers = await listUsers();
+          for (const candidate of allUsers) {
+            if (notifiedIds.has(candidate.id)) continue;
+            const handle = candidate.name.replace(/\s+/g, "").toLowerCase();
+            const first = candidate.name.split(/\s+/)[0]?.toLowerCase() ?? "";
+            const emailPrefix = candidate.email.split("@")[0]?.toLowerCase() ?? "";
+            if (
+              mentionMatches.includes(handle) ||
+              mentionMatches.includes(first) ||
+              mentionMatches.includes(emailPrefix)
+            ) {
+              notifiedIds.add(candidate.id);
+              notificationsToCreate.push({
+                userId: candidate.id,
+                type: "mention",
+                actorId: user.id,
+                actorName: user.name,
+                title: `${user.name} mentioned you in a comment`,
+                message: `On ${whereLabel}: "${parsed.data.content.slice(0, 140)}"`,
+                href,
+              });
+            }
+          }
+        }
+
+        if (notificationsToCreate.length > 0) {
+          await createNotifications(notificationsToCreate);
+        }
+      } catch {
+        // Non-blocking notification failure should never fail comment posting
+      }
+    })();
+
     return json(comment, 201);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Could not post comment.";

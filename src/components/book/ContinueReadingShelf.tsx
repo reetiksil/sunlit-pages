@@ -40,7 +40,12 @@ export function ContinueReadingShelf() {
               className="card p-4 border border-primary/20 bg-gradient-to-r from-surface to-surface-soft/40 shadow-sm flex items-center justify-between gap-4"
             >
               <div className="min-w-0 space-y-1">
-                <p className="font-serif font-bold text-sm text-text truncate">{book.title}</p>
+                <Link
+                  href={`/book/${book.slug}`}
+                  className="font-serif font-bold text-sm text-text hover:text-primary transition-colors truncate block"
+                >
+                  {book.title}
+                </Link>
                 <p className="text-xs text-text-muted">
                   Chapter {prog.lastChapter} of {prog.totalChapters || book.chapterCount}
                 </p>

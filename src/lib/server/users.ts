@@ -4,6 +4,7 @@ import os from "os";
 import { randomBytes, randomUUID, scrypt as scryptCb, timingSafeEqual } from "crypto";
 import type { Role } from "@/lib/session";
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { createNotifications } from "@/lib/server/notifications";
 
 export interface StoredUser {
   id: string;
@@ -14,6 +15,7 @@ export interface StoredUser {
   isVerified?: boolean;
   isBanned?: boolean;
   warnings?: number;
+  bio?: string;
   joinedAt: string;
 }
 
@@ -25,6 +27,7 @@ export interface PublicUser {
   isVerified: boolean;
   isBanned: boolean;
   warnings: number;
+  bio: string;
   joinedAt: string;
 }
 
@@ -37,6 +40,7 @@ export function toPublicUser(u: StoredUser): PublicUser {
     isVerified: !!u.isVerified,
     isBanned: !!u.isBanned,
     warnings: u.warnings ?? 0,
+    bio: u.bio ?? "",
     joinedAt: u.joinedAt,
   };
 }
@@ -126,10 +130,11 @@ interface SupabaseUserRow {
   is_verified: boolean;
   is_banned: boolean;
   warnings: number;
+  bio?: string | null;
   joined_at: string;
 }
 
-const USER_COLS = "id, name, email, role, password_hash, is_verified, is_banned, warnings, joined_at";
+const USER_COLS = "id, name, email, role, password_hash, is_verified, is_banned, warnings, bio, joined_at";
 
 function mapSupabaseUser(row: SupabaseUserRow): StoredUser {
   return {
@@ -141,6 +146,7 @@ function mapSupabaseUser(row: SupabaseUserRow): StoredUser {
     isVerified: Boolean(row.is_verified),
     isBanned: Boolean(row.is_banned),
     warnings: Number(row.warnings ?? 0),
+    bio: row.bio ?? "",
     joinedAt: row.joined_at,
   };
 }
@@ -501,9 +507,12 @@ export async function banUser(id: string, isBanned: boolean): Promise<StoredUser
 }
 
 /**
- * Issues a formal warning to a user. Automatically bans the user on their 3rd warning.
+ * Issues a formal warning to a user. Automatically bans the user on their 3rd warning
+ * and dispatches a warning notification to their profile inbox.
  */
 export async function warnUser(id: string): Promise<PublicUser | null> {
+  let updated: PublicUser | null = null;
+
   if (supabaseAdmin) {
     const existing = await findUserById(id);
     if (!existing) return null;
@@ -520,6 +529,57 @@ export async function warnUser(id: string): Promise<PublicUser | null> {
       .select(USER_COLS)
       .single();
     if (error || !data) throw new Error("Could not warn user.");
+    updated = toPublicUser(mapSupabaseUser(data as SupabaseUserRow));
+  } else {
+    updated = await serialize(async () => {
+      const users = await readUsers();
+      const idx = users.findIndex((u) => u.id === id);
+      if (idx < 0) return null;
+      if (users[idx].role === "admin") throw new Error("Cannot warn an administrator.");
+
+      const nextWarnings = (users[idx].warnings ?? 0) + 1;
+      users[idx].warnings = nextWarnings;
+      if (nextWarnings >= 3) {
+        users[idx].isBanned = true;
+      }
+      await writeUsers(users);
+      return toPublicUser(users[idx]);
+    });
+  }
+
+  if (updated) {
+    const count = updated.warnings;
+    await createNotifications([
+      {
+        userId: updated.id,
+        type: "warning",
+        title: updated.isBanned ? `Account Suspended (Warning ${count}/3)` : `Curator Warning (${count}/3)`,
+        message: updated.isBanned
+          ? "You have received 3 formal warnings from a curator and your account has been automatically banned from posting."
+          : `You have received formal warning ${count} of 3 from a curator. Reaching 3 warnings results in an automatic ban.`,
+        href: "/profile?tab=notifications",
+      },
+    ]).catch(() => {});
+  }
+
+  return updated;
+}
+
+export async function updateUserProfile(
+  id: string,
+  input: { name: string; bio: string }
+): Promise<PublicUser | null> {
+  const cleanName = input.name.trim();
+  const cleanBio = input.bio.trim().slice(0, 400);
+
+  if (supabaseAdmin) {
+    const { data, error } = await supabaseAdmin
+      .from("users")
+      .update({ name: cleanName, bio: cleanBio })
+      .eq("id", id)
+      .select(USER_COLS)
+      .maybeSingle();
+    if (error || !data) return null;
     return toPublicUser(mapSupabaseUser(data as SupabaseUserRow));
   }
 
@@ -527,13 +587,8 @@ export async function warnUser(id: string): Promise<PublicUser | null> {
     const users = await readUsers();
     const idx = users.findIndex((u) => u.id === id);
     if (idx < 0) return null;
-    if (users[idx].role === "admin") throw new Error("Cannot warn an administrator.");
-
-    const nextWarnings = (users[idx].warnings ?? 0) + 1;
-    users[idx].warnings = nextWarnings;
-    if (nextWarnings >= 3) {
-      users[idx].isBanned = true;
-    }
+    users[idx].name = cleanName;
+    users[idx].bio = cleanBio;
     await writeUsers(users);
     return toPublicUser(users[idx]);
   });

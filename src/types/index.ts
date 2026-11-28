@@ -116,7 +116,23 @@ export interface User {
   isVerified?: boolean;
   isBanned?: boolean;
   warnings?: number;
+  bio?: string;
   joinedAt: string;
+}
+
+export type NotificationType = "reply" | "mention" | "warning";
+
+export interface AppNotification {
+  id: string;
+  userId: string;
+  type: NotificationType;
+  actorId?: string;
+  actorName?: string;
+  title: string;
+  message: string;
+  href?: string;
+  read: boolean;
+  createdAt: string;
 }
 
 export type ReactionType = "like" | "dislike";
@@ -133,6 +149,7 @@ export interface Comment {
   id: string;
   targetType: CommentTargetType;
   targetId: string;
+  parentId?: string | null;
   userId: string;
   userName: string;
   content: string;

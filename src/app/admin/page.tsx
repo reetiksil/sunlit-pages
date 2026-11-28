@@ -7,9 +7,12 @@ import {
   ResponsiveContainer,
   AreaChart,
   Area,
+  BarChart,
+  Bar,
   XAxis,
   YAxis,
   Tooltip,
+  CartesianGrid,
 } from "recharts";
 import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
@@ -59,19 +62,10 @@ import {
   deleteUser,
   getUserActivity,
   deleteComment,
+  getAdminAnalytics,
 } from "@/services/api";
 import { AdminUserComment, Book, Chapter, GenreSlug, BookRequest, User, Review } from "@/types";
 import { CustomSelect } from "@/components/ui/CustomSelect";
-
-const ANALYTICS_DATA = [
-  { day: "Mon", reads: 3200 },
-  { day: "Tue", reads: 3800 },
-  { day: "Wed", reads: 4100 },
-  { day: "Thu", reads: 3950 },
-  { day: "Fri", reads: 4800 },
-  { day: "Sat", reads: 5600 },
-  { day: "Sun", reads: 6100 },
-];
 
 export default function AdminDashboardPage() {
   const user = useAuthStore((s) => s.user);
@@ -91,6 +85,13 @@ export default function AdminDashboardPage() {
   });
   const { data: requests = [] } = useQuery({ queryKey: ["admin-requests"], queryFn: getAdminRequests, enabled: isAdmin });
   const { data: genres = [] } = useQuery({ queryKey: ["genres"], queryFn: getGenres });
+  const { data: analytics } = useQuery({
+    queryKey: ["admin-analytics"],
+    queryFn: getAdminAnalytics,
+    enabled: isAdmin,
+    staleTime: 30_000,
+  });
+  const [chartMode, setChartMode] = useState<"activity" | "books">("activity");
   const [search, setSearch] = useState("");
   const [flash, setFlash] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
@@ -474,31 +475,100 @@ export default function AdminDashboardPage() {
       {/* Overview Tab */}
       {tab === "overview" && (
         <div className="space-y-8">
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
             {[
-              { label: "Catalog Books", value: books.length, icon: BookOpen },
-              { label: "Published Chapters", value: books.reduce((n, b) => n + b.chapterCount, 0), icon: FileText },
-              { label: "Pending Requests", value: pendingRequestsCount, icon: Inbox },
-              { label: "Registered Readers", value: users.length, icon: Users },
+              { label: "Total Book Views", value: analytics?.summary.totalViews ?? books.reduce((n, b) => n + (b.views ?? 0), 0), icon: Eye },
+              { label: "Catalog Books", value: analytics?.summary.totalBooks ?? books.length, icon: BookOpen },
+              { label: "Published Chapters", value: analytics?.summary.totalChapters ?? books.reduce((n, b) => n + b.chapterCount, 0), icon: FileText },
+              { label: "Comments (7d)", value: analytics?.summary.recentComments7d ?? 0, icon: MessageSquare },
+              {
+                label: `Readers (${analytics?.summary.verifiedUsers ?? users.filter((u) => u.isVerified).length} verified)`,
+                value: analytics?.summary.totalUsers ?? users.length,
+                icon: Users,
+              },
             ].map((stat) => (
               <div key={stat.label} className="card p-5 space-y-2 border border-border">
                 <stat.icon className="h-5 w-5 text-primary" />
-                <p className="font-serif text-2xl font-bold">{stat.value}</p>
+                <p className="font-serif text-2xl font-bold">{stat.value.toLocaleString()}</p>
                 <p className="text-xs text-text-muted">{stat.label}</p>
               </div>
             ))}
           </div>
 
-          <div className="card p-6 border border-border">
-            <h2 className="font-serif text-lg font-semibold mb-4">Reading salon Traffic & Trends</h2>
-            <div className="h-64 w-full">
+          <div className="card p-6 border border-border space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-serif text-lg font-semibold">Reading Salon Traffic &amp; Trends</h2>
+                <p className="text-xs text-text-muted">
+                  {chartMode === "activity"
+                    ? "Live 7-day community activity (comments, new registrations, and proposals)."
+                    : "Most-read catalog titles ranked by total reader views."}
+                </p>
+              </div>
+              <div className="inline-flex rounded-full border border-border bg-surface-soft p-1 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setChartMode("activity")}
+                  className={`rounded-full px-3 py-1 font-semibold transition-colors ${
+                    chartMode === "activity" ? "bg-primary text-primary-fg" : "text-text-muted hover:text-text"
+                  }`}
+                >
+                  7-Day Activity
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setChartMode("books")}
+                  className={`rounded-full px-3 py-1 font-semibold transition-colors ${
+                    chartMode === "books" ? "bg-primary text-primary-fg" : "text-text-muted hover:text-text"
+                  }`}
+                >
+                  Top Books by Views
+                </button>
+              </div>
+            </div>
+
+            <div className="h-72 w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={ANALYTICS_DATA}>
-                  <XAxis dataKey="day" stroke="#9AA6BD" fontSize={12} />
-                  <YAxis stroke="#9AA6BD" fontSize={12} />
-                  <Tooltip />
-                  <Area type="monotone" dataKey="reads" stroke="#F6B94C" fill="#F6B94C" fillOpacity={0.2} />
-                </AreaChart>
+                {chartMode === "activity" ? (
+                  <AreaChart data={analytics?.dailyTrends ?? []}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(154,166,189,0.2)" />
+                    <XAxis dataKey="day" stroke="#9AA6BD" fontSize={12} />
+                    <YAxis allowDecimals={false} stroke="#9AA6BD" fontSize={12} />
+                    <Tooltip />
+                    <Area
+                      type="monotone"
+                      dataKey="comments"
+                      name="Comments"
+                      stroke="#F6B94C"
+                      fill="#F6B94C"
+                      fillOpacity={0.25}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="newUsers"
+                      name="New Users"
+                      stroke="#8EC9E8"
+                      fill="#8EC9E8"
+                      fillOpacity={0.2}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="proposals"
+                      name="Proposals"
+                      stroke="#A8DCC3"
+                      fill="#A8DCC3"
+                      fillOpacity={0.2}
+                    />
+                  </AreaChart>
+                ) : (
+                  <BarChart data={analytics?.topBooks ?? []}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(154,166,189,0.2)" />
+                    <XAxis dataKey="name" stroke="#9AA6BD" fontSize={11} />
+                    <YAxis allowDecimals={false} stroke="#9AA6BD" fontSize={12} />
+                    <Tooltip />
+                    <Bar dataKey="views" name="Total Views" fill="#F6B94C" radius={[8, 8, 0, 0]} />
+                  </BarChart>
+                )}
               </ResponsiveContainer>
             </div>
           </div>

@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import { MessageSquare, Send, Trash2, Lock, Loader2, User as UserIcon, AlertTriangle, Ban } from "lucide-react";
+import { MessageSquare, Send, Trash2, Lock, Loader2, User as UserIcon, AlertTriangle, Ban, Reply } from "lucide-react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { banUser, deleteComment, getComments, postComment, warnUser } from "@/services/api";
 import { useAuthStore } from "@/stores/useAuthStore";
@@ -28,6 +28,8 @@ export function CommentsSection({
   const queryClient = useQueryClient();
 
   const [content, setContent] = useState("");
+  const [replyingTo, setReplyingTo] = useState<Comment | null>(null);
+  const [replyContent, setReplyContent] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [modNotice, setModNotice] = useState<string | null>(null);
   const [extraComments, setExtraComments] = useState<Comment[]>([]);
@@ -48,9 +50,15 @@ export function CommentsSection({
   });
 
   const postMutation = useMutation({
-    mutationFn: (text: string) => postComment(targetType, targetId, text),
-    onSuccess: (created) => {
-      setContent("");
+    mutationFn: ({ text, parentId }: { text: string; parentId?: string | null }) =>
+      postComment(targetType, targetId, text, parentId),
+    onSuccess: (created, vars) => {
+      if (vars.parentId) {
+        setReplyContent("");
+        setReplyingTo(null);
+      } else {
+        setContent("");
+      }
       setErrorMsg(null);
       setExtraComments([]);
       queryClient.setQueryData<{ comments: Comment[]; total: number; hasMore: boolean }>(
@@ -134,10 +142,41 @@ export function CommentsSection({
     const trimmed = content.trim();
     if (!trimmed || postMutation.isPending) return;
     setErrorMsg(null);
-    postMutation.mutate(trimmed);
+    postMutation.mutate({ text: trimmed });
+  };
+
+  const handleReplySubmit = (e: React.FormEvent, parentId: string) => {
+    e.preventDefault();
+    const trimmed = replyContent.trim();
+    if (!trimmed || postMutation.isPending) return;
+    setErrorMsg(null);
+    postMutation.mutate({ text: trimmed, parentId });
   };
 
   const combinedComments = [...(data?.comments ?? []), ...extraComments];
+  const repliesByParent = new Map<string, Comment[]>();
+  const topLevelComments: Comment[] = [];
+  for (const c of combinedComments) {
+    if (c.parentId) {
+      const list = repliesByParent.get(c.parentId) ?? [];
+      list.push(c);
+      repliesByParent.set(c.parentId, list);
+    } else {
+      topLevelComments.push(c);
+    }
+  }
+  const renderCommentText = (text: string) => {
+    const parts = text.split(/(@[a-zA-Z0-9._-]{2,40})/g);
+    return parts.map((part, idx) =>
+      part.startsWith("@") ? (
+        <span key={idx} className="font-semibold text-primary">
+          {part}
+        </span>
+      ) : (
+        <React.Fragment key={idx}>{part}</React.Fragment>
+      )
+    );
+  };
   const totalCount = data?.total ?? combinedComments.length;
   const canLoadMore = combinedComments.length < totalCount;
 
@@ -210,8 +249,8 @@ export function CommentsSection({
               onChange={(e) => setContent(e.target.value)}
               placeholder={
                 targetType === "chapter"
-                  ? "Share your thoughts on this chapter (be mindful of spoilers)…"
-                  : "Share a comment about this book with other readers…"
+                  ? "Share your thoughts on this chapter (use @name to mention a reader)…"
+                  : "Share a comment about this book (use @name to mention a reader)…"
               }
               style={
                 isReader
@@ -299,8 +338,9 @@ export function CommentsSection({
         </div>
       ) : (
         <div className="space-y-3">
-          {combinedComments.map((c) => {
+          {topLevelComments.map((c) => {
             const canDelete = Boolean(user && (user.id === c.userId || user.role === "admin"));
+            const replies = (repliesByParent.get(c.id) ?? []).slice().reverse();
             return (
               <article
                 key={c.id}
@@ -389,10 +429,10 @@ export function CommentsSection({
                 </div>
 
                 <p className="text-sm leading-relaxed whitespace-pre-line break-words">
-                  {c.content}
+                  {renderCommentText(c.content)}
                 </p>
 
-                <div className="pt-1">
+                <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
                   <ReactionButtons
                     targetType="comment"
                     targetId={c.id}
@@ -402,7 +442,104 @@ export function CommentsSection({
                     variant={variant}
                     size="sm"
                   />
+
+                  {user && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (replyingTo?.id === c.id) {
+                          setReplyingTo(null);
+                          setReplyContent("");
+                        } else {
+                          setReplyingTo(c);
+                          setReplyContent(`@${c.userName.split(/\s+/)[0]} `);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold opacity-75 hover:opacity-100 hover:bg-surface-soft transition-colors"
+                    >
+                      <Reply className="h-3 w-3" />
+                      {replyingTo?.id === c.id ? "Cancel" : "Reply"}
+                    </button>
+                  )}
                 </div>
+
+                {/* Inline Reply Composer */}
+                {user && replyingTo?.id === c.id && (
+                  <form
+                    onSubmit={(e) => handleReplySubmit(e, c.id)}
+                    className="mt-2 pl-4 border-l-2 border-primary/40 space-y-2"
+                  >
+                    <textarea
+                      rows={2}
+                      required
+                      minLength={2}
+                      maxLength={1500}
+                      value={replyContent}
+                      onChange={(e) => setReplyContent(e.target.value)}
+                      placeholder={`Reply to ${c.userName}…`}
+                      className={`w-full rounded-xl border px-3 py-2 text-xs leading-relaxed focus:outline-none focus:ring-2 focus:ring-primary/50 ${
+                        isReader ? "bg-transparent" : "border-border bg-bg text-text"
+                      }`}
+                    />
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="submit"
+                        disabled={postMutation.isPending || replyContent.trim().length < 2}
+                        className="btn btn-primary btn-sm text-xs inline-flex items-center gap-1"
+                      >
+                        <Send className="h-3 w-3" /> Post Reply
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {/* Nested Replies */}
+                {replies.length > 0 && (
+                  <div className="mt-3 pl-4 border-l-2 border-border/70 space-y-2.5">
+                    {replies.map((r) => {
+                      const canDelReply = Boolean(user && (user.id === r.userId || user.role === "admin"));
+                      return (
+                        <div key={r.id} className="rounded-xl bg-surface-soft/35 p-3 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="font-semibold">{r.userName}</span>
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[11px] opacity-65">
+                                {new Date(r.createdAt).toLocaleDateString()}
+                              </span>
+                              {canDelReply && (
+                                <button
+                                  type="button"
+                                  disabled={deleteMutation.isPending}
+                                  onClick={() => {
+                                    if (window.confirm("Remove this reply?")) {
+                                      deleteMutation.mutate(r.id);
+                                    }
+                                  }}
+                                  className="p-1 rounded text-rose-600 dark:text-rose-400 hover:bg-rose-500/10"
+                                  aria-label="Delete reply"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                          <p className="text-xs leading-relaxed whitespace-pre-line break-words">
+                            {renderCommentText(r.content)}
+                          </p>
+                          <ReactionButtons
+                            targetType="comment"
+                            targetId={r.id}
+                            initialLikeCount={r.likeCount}
+                            initialDislikeCount={r.dislikeCount}
+                            initialUserReaction={r.userReaction}
+                            variant={variant}
+                            size="sm"
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </article>
             );
           })}

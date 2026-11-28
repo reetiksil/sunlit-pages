@@ -15,8 +15,11 @@ CREATE TABLE IF NOT EXISTS public.users (
   is_verified BOOLEAN NOT NULL DEFAULT FALSE,
   is_banned BOOLEAN NOT NULL DEFAULT FALSE,
   warnings SMALLINT NOT NULL DEFAULT 0,
+  bio TEXT NOT NULL DEFAULT '',
   joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE public.users ADD COLUMN IF NOT EXISTS bio TEXT DEFAULT '';
 
 CREATE INDEX IF NOT EXISTS idx_users_email ON public.users (email);
 CREATE INDEX IF NOT EXISTS idx_users_joined_at ON public.users (joined_at DESC);
@@ -158,21 +161,44 @@ CREATE TABLE IF NOT EXISTS public.user_bookshelves (
 );
 
 
--- 8. Comments (Books & Chapters)
+-- 8. Comments (Books & Chapters, with Replies)
 CREATE TABLE IF NOT EXISTS public.comments (
   id TEXT PRIMARY KEY,
   target_type TEXT NOT NULL CHECK (target_type IN ('book', 'chapter')),
   target_id TEXT NOT NULL,
+  parent_id TEXT,
   user_id TEXT NOT NULL,
   user_name TEXT NOT NULL,
   content TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE public.comments ADD COLUMN IF NOT EXISTS parent_id TEXT;
+
 CREATE INDEX IF NOT EXISTS idx_comments_target_created
   ON public.comments (target_type, target_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_comments_user_created
   ON public.comments (user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_comments_parent
+  ON public.comments (parent_id);
+
+
+-- 9. User Notifications (Replies, @Mentions, Curator Warnings)
+CREATE TABLE IF NOT EXISTS public.notifications (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  type TEXT NOT NULL CHECK (type IN ('reply', 'mention', 'warning')),
+  actor_id TEXT,
+  actor_name TEXT,
+  title TEXT NOT NULL,
+  message TEXT NOT NULL,
+  href TEXT,
+  read BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_notifications_user_created
+  ON public.notifications (user_id, created_at DESC);
 
 
 -- 9. Book Reviews & Ratings

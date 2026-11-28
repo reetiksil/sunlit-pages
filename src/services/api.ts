@@ -1,6 +1,7 @@
 import { GENRES } from "@/data/seed";
 import {
   AdminUserComment,
+  AppNotification,
   Book,
   BookFilterParams,
   BookRequest,
@@ -140,10 +141,15 @@ export const getComments = (targetType: CommentTargetType, targetId: string, off
     { cache: "no-store" }
   );
 
-export const postComment = (targetType: CommentTargetType, targetId: string, content: string) =>
+export const postComment = (
+  targetType: CommentTargetType,
+  targetId: string,
+  content: string,
+  parentId?: string | null
+) =>
   request<Comment>("/api/catalog/comments", {
     method: "POST",
-    body: JSON.stringify({ targetType, targetId, content }),
+    body: JSON.stringify({ targetType, targetId, content, parentId: parentId ?? undefined }),
   });
 
 export const deleteComment = (targetType: CommentTargetType, targetId: string, commentId: string) =>
@@ -277,3 +283,71 @@ export const resetPassword = (data: { email: string; code: string; newPassword: 
     method: "POST",
     body: JSON.stringify(data),
   });
+
+export const getUserProfile = (options?: { commentsOffset?: number; commentsLimit?: number }) => {
+  const params = new URLSearchParams();
+  if (options?.commentsOffset !== undefined) params.set("commentsOffset", String(options.commentsOffset));
+  if (options?.commentsLimit !== undefined) params.set("commentsLimit", String(options.commentsLimit));
+  const qs = params.toString();
+  return request<{
+    user: User;
+    stats: {
+      comments: number;
+      commentLikes: number;
+      commentDislikes: number;
+      reviews: number;
+      reviewLikes: number;
+      reviewDislikes: number;
+    };
+    reviews: Array<Review & { bookTitle?: string; bookSlug?: string }>;
+    comments: { items: AdminUserComment[]; total: number; hasMore: boolean };
+    unreadNotifications: number;
+  }>(`/api/user/profile${qs ? `?${qs}` : ""}`, { cache: "no-store" });
+};
+
+export const updateUserProfile = (data: { name: string; bio: string }) =>
+  request<{ user: User }>("/api/user/profile", {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
+
+export const getUserNotifications = (offset = 0, limit = 25) =>
+  request<{
+    notifications: AppNotification[];
+    unreadCount: number;
+    total: number;
+    hasMore: boolean;
+  }>(`/api/user/notifications?offset=${offset}&limit=${limit}`, { cache: "no-store" });
+
+export const markNotificationsRead = (notificationId?: string) =>
+  request<{ ok: true }>("/api/user/notifications", {
+    method: "PATCH",
+    body: JSON.stringify({ notificationId }),
+  });
+
+export const getAdminAnalytics = () =>
+  request<{
+    summary: {
+      totalBooks: number;
+      totalChapters: number;
+      totalViews: number;
+      totalUsers: number;
+      verifiedUsers: number;
+      recentComments7d: number;
+      pendingRequests: number;
+    };
+    dailyTrends: Array<{
+      day: string;
+      comments: number;
+      newUsers: number;
+      proposals: number;
+      totalActivity: number;
+    }>;
+    topBooks: Array<{
+      name: string;
+      fullTitle: string;
+      views: number;
+      chapters: number;
+      rating: number;
+    }>;
+  }>("/api/admin/analytics", { cache: "no-store" });
