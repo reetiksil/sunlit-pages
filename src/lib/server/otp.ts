@@ -140,25 +140,28 @@ async function dispatchEmail(opts: {
   const { to, subject, text, html, localSummary, logEntry } = opts;
 
   // 1. Universal SMTP configuration (e.g. Gmail SMTP, SendGrid, Amazon SES)
-  if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
+  const smtpHost = process.env.SMTP_HOST?.trim();
+  const smtpUser = process.env.SMTP_USER?.trim();
+  const smtpPass = process.env.SMTP_PASS?.replace(/\s+/g, "");
+  if (smtpHost && smtpUser && smtpPass) {
     try {
       const port = Number(process.env.SMTP_PORT) || 587;
       const secure = process.env.SMTP_SECURE === "true" || port === 465;
       const transporter = nodemailer.createTransport({
-        host: process.env.SMTP_HOST,
+        host: smtpHost,
         port,
         secure,
         connectionTimeout: 10000,
         greetingTimeout: 10000,
         socketTimeout: 15000,
         auth: {
-          user: process.env.SMTP_USER,
-          pass: process.env.SMTP_PASS,
+          user: smtpUser,
+          pass: smtpPass,
         },
       });
 
       await transporter.sendMail({
-        from: process.env.EMAIL_FROM || `"Sunlit Pages" <${process.env.SMTP_USER}>`,
+        from: process.env.EMAIL_FROM || `"Sunlit Pages" <${smtpUser}>`,
         to,
         subject,
         text,

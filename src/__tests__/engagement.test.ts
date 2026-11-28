@@ -10,6 +10,7 @@ import {
   getReactionSummaries,
   getReactionSummary,
   listComments,
+  listUserComments,
   toggleReaction,
 } from "@/lib/server/engagement";
 import { rateLimitCheck } from "@/lib/server/rateLimit";
@@ -152,5 +153,47 @@ describe("Engagement Store (Comments, Likes/Dislikes, Concurrency & Rate Limits)
     const blocked = rateLimitCheck(key, 3, 60_000);
     expect(blocked.allowed).toBe(false);
     expect(blocked.retryAfterSec).toBeGreaterThan(0);
+  });
+
+  it("lists paginated comments for a specific user across books and chapters with reaction counts", async () => {
+    await addComment({
+      id: "uc-1",
+      targetType: "book",
+      targetId: "book-a",
+      userId: "target-user",
+      userName: "Target",
+      content: "Book comment 1",
+    });
+    await new Promise((r) => setTimeout(r, 5));
+    await addComment({
+      id: "uc-2",
+      targetType: "chapter",
+      targetId: "ch-a-1",
+      userId: "target-user",
+      userName: "Target",
+      content: "Chapter comment 2",
+    });
+    await addComment({
+      id: "uc-3",
+      targetType: "book",
+      targetId: "book-b",
+      userId: "other-user",
+      userName: "Other",
+      content: "Should not appear",
+    });
+    await toggleReaction("comment", "uc-2", "reader-1", "like");
+
+    const page1 = await listUserComments("target-user", { limit: 1, offset: 0 });
+    expect(page1.total).toBe(2);
+    expect(page1.hasMore).toBe(true);
+    expect(page1.comments).toHaveLength(1);
+    expect(page1.comments[0].id).toBe("uc-2");
+    expect(page1.comments[0].likeCount).toBe(1);
+
+    const page2 = await listUserComments("target-user", { limit: 1, offset: 1 });
+    expect(page2.total).toBe(2);
+    expect(page2.hasMore).toBe(false);
+    expect(page2.comments).toHaveLength(1);
+    expect(page2.comments[0].id).toBe("uc-1");
   });
 });

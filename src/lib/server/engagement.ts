@@ -9,6 +9,7 @@ import type {
   ReactionType,
 } from "@/types";
 import { dataDir } from "@/lib/server/users";
+import { supabaseAdmin } from "@/lib/supabase/admin";
 
 interface StoredComment {
   id: string;
@@ -179,6 +180,57 @@ function computeSummary(
   return { likeCount, dislikeCount, userReaction };
 }
 
+interface SupabaseCommentRow {
+  id: string;
+  target_type: CommentTargetType;
+  target_id: string;
+  user_id: string;
+  user_name: string;
+  content: string;
+  created_at: string;
+}
+
+interface SupabaseReactionRow {
+  target_id: string;
+  user_id: string;
+  reaction: ReactionType;
+}
+
+function summarizeReactionRows(
+  rows: Array<{ user_id: string; reaction: ReactionType }>,
+  currentUserId?: string | null
+): ReactionSummary {
+  let likeCount = 0;
+  let dislikeCount = 0;
+  let userReaction: ReactionType | null = null;
+  for (const row of rows) {
+    if (row.reaction === "like") likeCount++;
+    else if (row.reaction === "dislike") dislikeCount++;
+    if (currentUserId && row.user_id === currentUserId) {
+      userReaction = row.reaction;
+    }
+  }
+  return { likeCount, dislikeCount, userReaction };
+}
+
+function mapSupabaseComment(
+  row: SupabaseCommentRow,
+  summary?: ReactionSummary
+): Comment {
+  return {
+    id: row.id,
+    targetType: row.target_type,
+    targetId: row.target_id,
+    userId: row.user_id,
+    userName: row.user_name,
+    content: row.content,
+    createdAt: row.created_at,
+    likeCount: summary?.likeCount ?? 0,
+    dislikeCount: summary?.dislikeCount ?? 0,
+    userReaction: summary?.userReaction ?? null,
+  };
+}
+
 /* ===================================================================== */
 /* REACTIONS (LIKE / DISLIKE ON CHAPTERS, COMMENTS & REVIEWS)            */
 /* ===================================================================== */
@@ -188,6 +240,22 @@ export async function getReactionSummary(
   targetId: string,
   currentUserId?: string | null
 ): Promise<ReactionSummary> {
+  if (supabaseAdmin) {
+    const { data, error } = await supabaseAdmin
+      .from("reactions")
+      .select("user_id, reaction")
+      .eq("target_type", targetType)
+      .eq("target_id", targetId);
+    if (error) {
+      console.error("[Supabase] getReactionSummary error:", error.message);
+      throw new Error("Could not load reaction counts.");
+    }
+    return summarizeReactionRows(
+      (data ?? []) as Array<{ user_id: string; reaction: ReactionType }>,
+      currentUserId
+    );
+  }
+
   const s = await load();
   const key = targetKey(targetType, targetId);
   return computeSummary(s.reactions[key], currentUserId);
@@ -198,20 +266,91 @@ export async function getReactionSummaries(
   targetIds: string[],
   currentUserId?: string | null
 ): Promise<Record<string, ReactionSummary>> {
+  const uniqueIds = Array.from(new Set(targetIds.filter(Boolean)));
+  if (uniqueIds.length === 0) return {};
+
+  if (supabaseAdmin) {
+    const { data, error } = await supabaseAdmin
+      .from("reactions")
+      .select("target_id, user_id, reaction")
+      .eq("target_type", targetType)
+      .in("target_id", uniqueIds);
+    if (error) {
+      console.error("[Supabase] getReactionSummaries error:", error.message);
+      throw new Error("Could not load reaction counts.");
+    }
+    const grouped = new Map<string, Array<{ user_id: string; reaction: ReactionType }>>();
+    for (const row of (data ?? []) as SupabaseReactionRow[]) {
+      const list = grouped.get(row.target_id);
+      if (list) list.push(row);
+      else grouped.set(row.target_id, [row]);
+    }
+    const out: Record<string, ReactionSummary> = {};
+    for (const id of uniqueIds) {
+      out[id] = summarizeReactionRows(grouped.get(id) ?? [], currentUserId);
+    }
+    return out;
+  }
+
   const s = await load();
   const out: Record<string, ReactionSummary> = {};
-  for (const id of targetIds) {
+  for (const id of uniqueIds) {
     out[id] = computeSummary(s.reactions[targetKey(targetType, id)], currentUserId);
   }
   return out;
 }
 
-export function toggleReaction(
+export async function toggleReaction(
   targetType: ReactionTargetType,
   targetId: string,
   userId: string,
   reaction: ReactionType
 ): Promise<ReactionSummary> {
+  if (supabaseAdmin) {
+    const { data: existing, error: fetchErr } = await supabaseAdmin
+      .from("reactions")
+      .select("reaction")
+      .eq("target_type", targetType)
+      .eq("target_id", targetId)
+      .eq("user_id", userId)
+      .maybeSingle();
+
+    if (fetchErr) {
+      console.error("[Supabase] toggleReaction lookup error:", fetchErr.message);
+      throw new Error("Could not update reaction.");
+    }
+
+    if (existing && (existing as { reaction: ReactionType }).reaction === reaction) {
+      const { error: delErr } = await supabaseAdmin
+        .from("reactions")
+        .delete()
+        .eq("target_type", targetType)
+        .eq("target_id", targetId)
+        .eq("user_id", userId);
+      if (delErr) {
+        console.error("[Supabase] toggleReaction delete error:", delErr.message);
+        throw new Error("Could not update reaction.");
+      }
+    } else {
+      const { error: upsertErr } = await supabaseAdmin.from("reactions").upsert(
+        {
+          target_type: targetType,
+          target_id: targetId,
+          user_id: userId,
+          reaction,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "target_type,target_id,user_id" }
+      );
+      if (upsertErr) {
+        console.error("[Supabase] toggleReaction upsert error:", upsertErr.message);
+        throw new Error("Could not update reaction.");
+      }
+    }
+
+    return getReactionSummary(targetType, targetId, userId);
+  }
+
   return mutate((s) => {
     const key = targetKey(targetType, targetId);
     if (!s.reactions[key]) s.reactions[key] = {};
@@ -241,12 +380,43 @@ export async function listComments(
   currentUserId?: string | null,
   options?: { limit?: number; offset?: number }
 ): Promise<{ comments: Comment[]; total: number; hasMore: boolean }> {
+  const limit = Math.min(Math.max(options?.limit ?? 25, 1), 100);
+  const offset = Math.max(options?.offset ?? 0, 0);
+
+  if (supabaseAdmin) {
+    const { data, count, error } = await supabaseAdmin
+      .from("comments")
+      .select("id, target_type, target_id, user_id, user_name, content, created_at", {
+        count: "exact",
+      })
+      .eq("target_type", targetType)
+      .eq("target_id", targetId)
+      .order("created_at", { ascending: false })
+      .range(offset, offset + limit - 1);
+
+    if (error) {
+      console.error("[Supabase] listComments error:", error.message);
+      throw new Error("Could not load comments.");
+    }
+
+    const rows = (data ?? []) as SupabaseCommentRow[];
+    const summaries = await getReactionSummaries(
+      "comment",
+      rows.map((r) => r.id),
+      currentUserId
+    );
+    const total = count ?? rows.length;
+    return {
+      comments: rows.map((r) => mapSupabaseComment(r, summaries[r.id])),
+      total,
+      hasMore: offset + rows.length < total,
+    };
+  }
+
   const s = await load();
   const key = targetKey(targetType, targetId);
   const stored = s.comments[key] ?? [];
   const total = stored.length;
-  const limit = Math.min(Math.max(options?.limit ?? 25, 1), 100);
-  const offset = Math.max(options?.offset ?? 0, 0);
 
   const slice = stored.slice(offset, offset + limit);
   const enriched: Comment[] = slice.map((c) => {
@@ -264,7 +434,70 @@ export async function listComments(
   };
 }
 
-export function addComment(input: {
+/**
+ * Paginated lookup of all comments posted by a specific user (used by Admin User Management).
+ */
+export async function listUserComments(
+  userId: string,
+  options?: { limit?: number; offset?: number }
+): Promise<{ comments: Comment[]; total: number; hasMore: boolean }> {
+  const limit = Math.min(Math.max(options?.limit ?? 15, 1), 50);
+  const offset = Math.max(options?.offset ?? 0, 0);
+
+  if (supabaseAdmin) {
+    const { data, count, error } = await supabaseAdmin
+      .from("comments")
+      .select("id, target_type, target_id, user_id, user_name, content, created_at", {
+        count: "exact",
+      })
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false })
+      .range(offset, offset + limit - 1);
+
+    if (error) {
+      console.error("[Supabase] listUserComments error:", error.message);
+      throw new Error("Could not load user comments.");
+    }
+
+    const rows = (data ?? []) as SupabaseCommentRow[];
+    const summaries = await getReactionSummaries(
+      "comment",
+      rows.map((r) => r.id)
+    );
+    const total = count ?? rows.length;
+    return {
+      comments: rows.map((r) => mapSupabaseComment(r, summaries[r.id])),
+      total,
+      hasMore: offset + rows.length < total,
+    };
+  }
+
+  const s = await load();
+  const allUserComments: StoredComment[] = [];
+  for (const list of Object.values(s.comments)) {
+    for (const c of list) {
+      if (c.userId === userId) allUserComments.push(c);
+    }
+  }
+  allUserComments.sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
+
+  const total = allUserComments.length;
+  const slice = allUserComments.slice(offset, offset + limit);
+  const enriched: Comment[] = slice.map((c) => ({
+    ...c,
+    ...computeSummary(s.reactions[targetKey("comment", c.id)]),
+  }));
+
+  return {
+    comments: enriched,
+    total,
+    hasMore: offset + slice.length < total,
+  };
+}
+
+export async function addComment(input: {
   id: string;
   targetType: CommentTargetType;
   targetId: string;
@@ -272,6 +505,30 @@ export function addComment(input: {
   userName: string;
   content: string;
 }): Promise<Comment> {
+  const createdAt = new Date().toISOString();
+
+  if (supabaseAdmin) {
+    const { data, error } = await supabaseAdmin
+      .from("comments")
+      .insert({
+        id: input.id,
+        target_type: input.targetType,
+        target_id: input.targetId,
+        user_id: input.userId,
+        user_name: input.userName,
+        content: input.content,
+        created_at: createdAt,
+      })
+      .select("id, target_type, target_id, user_id, user_name, content, created_at")
+      .single();
+
+    if (error || !data) {
+      console.error("[Supabase] addComment error:", error?.message);
+      throw new Error("Could not save comment.");
+    }
+    return mapSupabaseComment(data as SupabaseCommentRow);
+  }
+
   return mutate((s) => {
     const key = targetKey(input.targetType, input.targetId);
     if (!s.comments[key]) s.comments[key] = [];
@@ -283,7 +540,7 @@ export function addComment(input: {
       userId: input.userId,
       userName: input.userName,
       content: input.content,
-      createdAt: new Date().toISOString(),
+      createdAt,
     };
 
     const list = s.comments[key];
@@ -306,13 +563,50 @@ export function addComment(input: {
   });
 }
 
-export function deleteComment(
+export async function deleteComment(
   targetType: CommentTargetType,
   targetId: string,
   commentId: string,
   requesterId: string,
   isAdmin: boolean
 ): Promise<"deleted" | "not_found" | "forbidden"> {
+  if (supabaseAdmin) {
+    const { data: existing, error: fetchErr } = await supabaseAdmin
+      .from("comments")
+      .select("id, user_id")
+      .eq("id", commentId)
+      .eq("target_type", targetType)
+      .eq("target_id", targetId)
+      .maybeSingle();
+
+    if (fetchErr) {
+      console.error("[Supabase] deleteComment lookup error:", fetchErr.message);
+      throw new Error("Could not delete comment.");
+    }
+    if (!existing) return "not_found";
+    if ((existing as { user_id: string }).user_id !== requesterId && !isAdmin) {
+      return "forbidden";
+    }
+
+    // Clean up associated reactions and delete the comment
+    await supabaseAdmin
+      .from("reactions")
+      .delete()
+      .eq("target_type", "comment")
+      .eq("target_id", commentId);
+
+    const { error: delErr } = await supabaseAdmin
+      .from("comments")
+      .delete()
+      .eq("id", commentId);
+
+    if (delErr) {
+      console.error("[Supabase] deleteComment error:", delErr.message);
+      throw new Error("Could not delete comment.");
+    }
+    return "deleted";
+  }
+
   return mutate((s) => {
     const key = targetKey(targetType, targetId);
     const list = s.comments[key];

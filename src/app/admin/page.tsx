@@ -54,10 +54,12 @@ import {
   getGenres,
   clearAdminRequests,
   banUser,
+  warnUser,
   deleteUser,
   getUserActivity,
+  deleteComment,
 } from "@/services/api";
-import { Book, Chapter, GenreSlug, BookRequest, User, Review } from "@/types";
+import { AdminUserComment, Book, Chapter, GenreSlug, BookRequest, User, Review } from "@/types";
 import { CustomSelect } from "@/components/ui/CustomSelect";
 
 const ANALYTICS_DATA = [
@@ -123,11 +125,56 @@ export default function AdminDashboardPage() {
   });
 
   // Fetch activity for selected user in profile modal
+  const [extraUserComments, setExtraUserComments] = useState<AdminUserComment[]>([]);
+  const [loadingMoreComments, setLoadingMoreComments] = useState(false);
+
+  useEffect(() => {
+    setExtraUserComments([]);
+  }, [selectedUserForProfile?.id]);
+
   const { data: userActivity, isLoading: isLoadingActivity } = useQuery({
     queryKey: ["user-activity", selectedUserForProfile?.id],
     enabled: !!selectedUserForProfile?.id,
-    queryFn: () => getUserActivity(selectedUserForProfile!.id),
+    queryFn: () => getUserActivity(selectedUserForProfile!.id, { commentsOffset: 0, commentsLimit: 15 }),
   });
+
+  const handleLoadMoreUserComments = async () => {
+    if (!selectedUserForProfile || loadingMoreComments) return;
+    const loaded = (userActivity?.comments?.items.length ?? 0) + extraUserComments.length;
+    setLoadingMoreComments(true);
+    try {
+      const next = await getUserActivity(selectedUserForProfile.id, {
+        commentsOffset: loaded,
+        commentsLimit: 15,
+      });
+      setExtraUserComments((prev) => {
+        const seen = new Set([
+          ...(userActivity?.comments?.items.map((c) => c.id) ?? []),
+          ...prev.map((c) => c.id),
+        ]);
+        return [...prev, ...next.comments.items.filter((c) => !seen.has(c.id))];
+      });
+    } catch (err) {
+      setFlash({ kind: "err", text: err instanceof Error ? err.message : "Could not load more comments." });
+    } finally {
+      setLoadingMoreComments(false);
+    }
+  };
+
+  const deleteUserCommentMutation = useMutation({
+    mutationFn: (c: AdminUserComment) => deleteComment(c.targetType, c.targetId, c.id),
+    onSuccess: (_res, deleted) => {
+      setExtraUserComments((prev) => prev.filter((c) => c.id !== deleted.id));
+      queryClient.invalidateQueries({ queryKey: ["user-activity", selectedUserForProfile?.id] });
+      setFlash({ kind: "ok", text: "Comment deleted." });
+    },
+    onError: (e: unknown) =>
+      setFlash({ kind: "err", text: e instanceof Error ? e.message : "Could not delete comment." }),
+  });
+
+  const combinedUserComments = [...(userActivity?.comments?.items ?? []), ...extraUserComments];
+  const totalUserComments = userActivity?.comments?.total ?? combinedUserComments.length;
+  const hasMoreUserComments = combinedUserComments.length < totalUserComments;
 
   const editor = useEditor({
     extensions: [StarterKit],
@@ -208,12 +255,33 @@ export default function AdminDashboardPage() {
 
   const banUserMutation = useMutation({
     mutationFn: ({ userId, isBanned }: { userId: string; isBanned: boolean }) => banUser(userId, isBanned),
-    onSuccess: (_, vars) => {
+    onSuccess: (res, vars) => {
       queryClient.invalidateQueries({ queryKey: ["users"] });
       if (selectedUserForProfile && selectedUserForProfile.id === vars.userId) {
-        setSelectedUserForProfile({ ...selectedUserForProfile, isBanned: vars.isBanned });
+        setSelectedUserForProfile({
+          ...selectedUserForProfile,
+          isBanned: vars.isBanned,
+          warnings: res.user?.warnings ?? (vars.isBanned ? selectedUserForProfile.warnings : 0),
+        });
       }
       setFlash({ kind: "ok", text: vars.isBanned ? "User account has been banned." : "User ban has been lifted." });
+    },
+    onError,
+  });
+
+  const warnUserMutation = useMutation({
+    mutationFn: (userId: string) => warnUser(userId),
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ["users"] });
+      if (selectedUserForProfile && selectedUserForProfile.id === res.user.id) {
+        setSelectedUserForProfile(res.user);
+      }
+      setFlash({
+        kind: "ok",
+        text: res.autoBanned
+          ? `Warning ${res.user.warnings ?? 3}/3 issued — user automatically banned.`
+          : `Warning ${res.user.warnings ?? 1}/3 issued to user.`,
+      });
     },
     onError,
   });
@@ -1041,6 +1109,11 @@ export default function AdminDashboardPage() {
                       Active
                     </span>
                   )}
+                  {selectedUserForProfile.role !== "admin" && (
+                    <span className="rounded-full bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:text-amber-300">
+                      Warnings: {selectedUserForProfile.warnings ?? 0}/3
+                    </span>
+                  )}
                 </div>
                 <p className="text-xs text-text-muted mt-0.5">{selectedUserForProfile.email}</p>
               </div>
@@ -1057,7 +1130,30 @@ export default function AdminDashboardPage() {
             {selectedUserForProfile.role !== "admin" && (
               <div className="rounded-2xl border border-border/70 bg-surface-soft/60 p-4 flex flex-wrap items-center justify-between gap-3">
                 <span className="text-xs font-semibold text-text">Account Moderation:</span>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {!selectedUserForProfile.isBanned && (
+                    <button
+                      type="button"
+                      disabled={warnUserMutation.isPending}
+                      onClick={() => {
+                        const nextCount = (selectedUserForProfile.warnings ?? 0) + 1;
+                        if (
+                          window.confirm(
+                            nextCount >= 3
+                              ? `Issue warning 3/3 to "${selectedUserForProfile.name}"? This will automatically ban the user.`
+                              : `Issue warning ${nextCount}/3 to "${selectedUserForProfile.name}"?`
+                          )
+                        ) {
+                          warnUserMutation.mutate(selectedUserForProfile.id);
+                        }
+                      }}
+                      className="btn btn-sm text-xs inline-flex items-center gap-1.5 border border-amber-600/40 text-amber-700 dark:text-amber-300 hover:bg-amber-500/10"
+                    >
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                      Issue Warning ({selectedUserForProfile.warnings ?? 0}/3)
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     disabled={banUserMutation.isPending}
@@ -1148,6 +1244,84 @@ export default function AdminDashboardPage() {
                         </div>
                       );
                     })}
+                  </div>
+                )}
+              </div>
+
+              {/* User Posted Comments */}
+              <div className="space-y-3 border-t border-border/60 pt-4">
+                <h4 className="font-serif text-base font-bold text-text flex items-center gap-2">
+                  <MessageSquare className="h-4 w-4 text-primary" />
+                  Posted Comments ({totalUserComments})
+                </h4>
+                {isLoadingActivity ? (
+                  <p className="text-xs text-text-muted">Loading comments…</p>
+                ) : combinedUserComments.length === 0 ? (
+                  <p className="text-xs text-text-muted italic bg-surface-soft/40 p-3 rounded-xl border border-border/40">
+                    No book or chapter comments posted by this user yet.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {combinedUserComments.map((cmt) => (
+                      <div key={cmt.id} className="rounded-xl border border-border/60 bg-surface-soft/30 p-3 space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-text-muted">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="uppercase tracking-wider font-bold text-[10px] px-1.5 py-0.5 rounded bg-surface-soft border border-border/60 shrink-0">
+                              {cmt.targetType}
+                            </span>
+                            {cmt.targetHref ? (
+                              <Link
+                                href={cmt.targetHref}
+                                onClick={() => setSelectedUserForProfile(null)}
+                                className="font-semibold text-primary hover:underline truncate"
+                              >
+                                {cmt.targetLabel || cmt.targetId}
+                              </Link>
+                            ) : (
+                              <span className="font-semibold text-text truncate">
+                                {cmt.targetLabel || cmt.targetId}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span>{new Date(cmt.createdAt).toLocaleDateString()}</span>
+                            <button
+                              type="button"
+                              disabled={deleteUserCommentMutation.isPending}
+                              onClick={() => {
+                                if (window.confirm("Remove this comment?")) {
+                                  deleteUserCommentMutation.mutate(cmt);
+                                }
+                              }}
+                              className="p-1 rounded text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                              title="Delete comment"
+                              aria-label="Delete comment"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                        <p className="text-xs text-text whitespace-pre-line break-words">{cmt.content}</p>
+                        <div className="flex items-center gap-3 text-[11px] text-text-muted pt-0.5">
+                          <span>👍 {cmt.likeCount}</span>
+                          <span>👎 {cmt.dislikeCount}</span>
+                        </div>
+                      </div>
+                    ))}
+                    {hasMoreUserComments && (
+                      <div className="pt-1 flex justify-center">
+                        <button
+                          type="button"
+                          onClick={handleLoadMoreUserComments}
+                          disabled={loadingMoreComments}
+                          className="btn btn-ghost btn-sm text-xs"
+                        >
+                          {loadingMoreComments
+                            ? "Loading…"
+                            : `Load More Comments (${totalUserComments - combinedUserComments.length} remaining)`}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

@@ -12,6 +12,7 @@ export interface StoredUser {
   passwordHash: string;
   isVerified?: boolean;
   isBanned?: boolean;
+  warnings?: number;
   joinedAt: string;
 }
 
@@ -22,6 +23,7 @@ export interface PublicUser {
   role: Role;
   isVerified: boolean;
   isBanned: boolean;
+  warnings: number;
   joinedAt: string;
 }
 
@@ -33,6 +35,7 @@ export function toPublicUser(u: StoredUser): PublicUser {
     role: u.role,
     isVerified: !!u.isVerified,
     isBanned: !!u.isBanned,
+    warnings: u.warnings ?? 0,
     joinedAt: u.joinedAt,
   };
 }
@@ -267,8 +270,31 @@ export async function banUser(id: string, isBanned: boolean): Promise<StoredUser
     // Don't allow banning admins
     if (users[idx].role === "admin") throw new Error("Cannot ban an administrator.");
     users[idx].isBanned = isBanned;
+    if (!isBanned) {
+      users[idx].warnings = 0;
+    }
     await writeUsers(users);
     return users[idx];
+  });
+}
+
+/**
+ * Issues a formal warning to a user. Automatically bans the user on their 3rd warning.
+ */
+export async function warnUser(id: string): Promise<PublicUser | null> {
+  return serialize(async () => {
+    const users = await readUsers();
+    const idx = users.findIndex((u) => u.id === id);
+    if (idx < 0) return null;
+    if (users[idx].role === "admin") throw new Error("Cannot warn an administrator.");
+
+    const nextWarnings = (users[idx].warnings ?? 0) + 1;
+    users[idx].warnings = nextWarnings;
+    if (nextWarnings >= 3) {
+      users[idx].isBanned = true;
+    }
+    await writeUsers(users);
+    return toPublicUser(users[idx]);
   });
 }
 

@@ -115,6 +115,7 @@ export interface User {
   role: "reader" | "admin";
   isVerified?: boolean;
   isBanned?: boolean;
+  warnings?: number;
   joinedAt: string;
 }
 
@@ -139,6 +140,11 @@ export interface Comment {
   likeCount: number;
   dislikeCount: number;
   userReaction: ReactionType | null;
+}
+
+export interface AdminUserComment extends Comment {
+  targetLabel?: string;
+  targetHref?: string;
 }
 
 export interface Review {

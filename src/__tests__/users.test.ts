@@ -4,12 +4,14 @@ import { mkdtempSync } from "fs";
 import { tmpdir } from "os";
 import path from "path";
 import {
+  banUser,
   createUser,
   DuplicateEmailError,
   findUserByEmail,
   hashPassword,
   upsertAdmin,
   verifyPassword,
+  warnUser,
 } from "@/lib/server/users";
 
 describe("user store", () => {
@@ -55,5 +57,25 @@ describe("user store", () => {
     const u = await findUserByEmail("up@example.com");
     expect(u?.role).toBe("admin");
     expect(await verifyPassword("newpassword1", u!.passwordHash)).toBe(true);
+  });
+
+  it("issues warnings and automatically bans after the 3rd warning, resetting on unban", async () => {
+    const reader = await createUser({ name: "Warned", email: "warned@example.com", password: "password123" });
+
+    const w1 = await warnUser(reader.id);
+    expect(w1?.warnings).toBe(1);
+    expect(w1?.isBanned).toBe(false);
+
+    const w2 = await warnUser(reader.id);
+    expect(w2?.warnings).toBe(2);
+    expect(w2?.isBanned).toBe(false);
+
+    const w3 = await warnUser(reader.id);
+    expect(w3?.warnings).toBe(3);
+    expect(w3?.isBanned).toBe(true);
+
+    const unbanned = await banUser(reader.id, false);
+    expect(unbanned?.isBanned).toBe(false);
+    expect(unbanned?.warnings).toBe(0);
   });
 });

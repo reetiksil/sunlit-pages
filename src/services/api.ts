@@ -1,5 +1,6 @@
 import { GENRES } from "@/data/seed";
 import {
+  AdminUserComment,
   Book,
   BookFilterParams,
   BookRequest,
@@ -173,21 +174,40 @@ export const recordBookView = (bookId: string) =>
 export const getUsers = () => request<User[]>("/api/admin/users", { cache: "no-store" });
 
 export const banUser = (userId: string, isBanned: boolean) =>
-  request<{ ok: true; isBanned: boolean }>(`/api/admin/users/${encodeURIComponent(userId)}`, {
+  request<{ success?: boolean; user?: User; isBanned?: boolean }>(`/api/admin/users/${encodeURIComponent(userId)}`, {
     method: "PUT",
     body: JSON.stringify({ isBanned }),
+  });
+
+export const warnUser = (userId: string) =>
+  request<{ success: true; user: User; autoBanned: boolean }>(`/api/admin/users/${encodeURIComponent(userId)}`, {
+    method: "PUT",
+    body: JSON.stringify({ action: "warn" }),
   });
 
 export const deleteUser = (userId: string) =>
   request<{ ok: true }>(`/api/admin/users/${encodeURIComponent(userId)}`, { method: "DELETE" });
 
-export const getUserActivity = (userId: string) =>
-  request<{
+export const getUserActivity = (
+  userId: string,
+  options?: { commentsOffset?: number; commentsLimit?: number }
+) => {
+  const params = new URLSearchParams();
+  if (options?.commentsOffset !== undefined) params.set("commentsOffset", String(options.commentsOffset));
+  if (options?.commentsLimit !== undefined) params.set("commentsLimit", String(options.commentsLimit));
+  const qs = params.toString();
+  return request<{
     reviews: Array<Review & { bookTitle?: string; bookSlug?: string }>;
     requests: BookRequest[];
-  }>(`/api/admin/users/${encodeURIComponent(userId)}/activity`, {
+    comments: {
+      items: AdminUserComment[];
+      total: number;
+      hasMore: boolean;
+    };
+  }>(`/api/admin/users/${encodeURIComponent(userId)}/activity${qs ? `?${qs}` : ""}`, {
     cache: "no-store",
   });
+};
 
 export const clearAdminRequests = (onlyResolved = false) =>
   request<{ ok: true; cleared: number }>(`/api/admin/requests${onlyResolved ? "?onlyResolved=true" : ""}`, {

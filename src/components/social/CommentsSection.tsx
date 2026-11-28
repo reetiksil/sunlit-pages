@@ -2,9 +2,9 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import { MessageSquare, Send, Trash2, Lock, Loader2, User as UserIcon } from "lucide-react";
+import { MessageSquare, Send, Trash2, Lock, Loader2, User as UserIcon, AlertTriangle, Ban } from "lucide-react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { deleteComment, getComments, postComment } from "@/services/api";
+import { banUser, deleteComment, getComments, postComment, warnUser } from "@/services/api";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { ReactionButtons } from "@/components/social/ReactionButtons";
 import type { Comment, CommentTargetType } from "@/types";
@@ -29,6 +29,7 @@ export function CommentsSection({
 
   const [content, setContent] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [modNotice, setModNotice] = useState<string | null>(null);
   const [extraComments, setExtraComments] = useState<Comment[]>([]);
   const [loadingMore, setLoadingMore] = useState(false);
 
@@ -77,6 +78,33 @@ export function CommentsSection({
     },
     onError: (err) => {
       setErrorMsg(err instanceof Error ? err.message : "Could not delete comment.");
+    },
+  });
+
+  const warnMutation = useMutation({
+    mutationFn: (c: Comment) => warnUser(c.userId),
+    onSuccess: (res, c) => {
+      setErrorMsg(null);
+      const count = res.user.warnings ?? 0;
+      setModNotice(
+        res.autoBanned
+          ? `Warning ${count}/3 issued to ${c.userName}. They have been automatically banned.`
+          : `Warning ${count}/3 issued to ${c.userName}.`
+      );
+    },
+    onError: (err) => {
+      setErrorMsg(err instanceof Error ? err.message : "Could not warn user.");
+    },
+  });
+
+  const banMutation = useMutation({
+    mutationFn: (c: Comment) => banUser(c.userId, true),
+    onSuccess: (_res, c) => {
+      setErrorMsg(null);
+      setModNotice(`${c.userName} has been banned from the community.`);
+    },
+    onError: (err) => {
+      setErrorMsg(err instanceof Error ? err.message : "Could not ban user.");
     },
   });
 
@@ -153,6 +181,18 @@ export function CommentsSection({
               className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2 text-xs font-medium text-rose-700 dark:text-rose-300"
             >
               {errorMsg}
+            </div>
+          )}
+
+          {modNotice && (
+            <div
+              role="status"
+              className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-medium text-amber-800 dark:text-amber-300 flex items-center justify-between gap-2"
+            >
+              <span>{modNotice}</span>
+              <button type="button" onClick={() => setModNotice(null)} className="underline text-[11px]">
+                Dismiss
+              </button>
             </div>
           )}
 
@@ -286,21 +326,65 @@ export function CommentsSection({
                     </div>
                   </div>
 
-                  {canDelete && (
-                    <button
-                      type="button"
-                      disabled={deleteMutation.isPending}
-                      onClick={() => {
-                        if (window.confirm("Remove this comment?")) {
-                          deleteMutation.mutate(c.id);
-                        }
-                      }}
-                      className="p-1.5 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors"
-                      title="Delete comment"
-                      aria-label="Delete comment"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                  {(canDelete || (user?.role === "admin" && c.userId !== user.id)) && (
+                    <div className="flex items-center gap-1 shrink-0">
+                      {user?.role === "admin" && c.userId !== user.id && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={warnMutation.isPending}
+                            onClick={() => {
+                              if (
+                                window.confirm(
+                                  `Issue a warning to ${c.userName}? (After 3 warnings the user is automatically banned.)`
+                                )
+                              ) {
+                                warnMutation.mutate(c);
+                              }
+                            }}
+                            className="p-1.5 rounded-lg text-amber-700 dark:text-amber-300 hover:bg-amber-500/15 transition-colors"
+                            title="Warn user (3 warnings = auto-ban)"
+                            aria-label={`Warn ${c.userName}`}
+                          >
+                            <AlertTriangle className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={banMutation.isPending}
+                            onClick={() => {
+                              if (
+                                window.confirm(
+                                  `Ban ${c.userName} immediately from commenting, reviewing, and reacting?`
+                                )
+                              ) {
+                                banMutation.mutate(c);
+                              }
+                            }}
+                            className="p-1.5 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                            title="Ban user"
+                            aria-label={`Ban ${c.userName}`}
+                          >
+                            <Ban className="h-3.5 w-3.5" />
+                          </button>
+                        </>
+                      )}
+                      {canDelete && (
+                        <button
+                          type="button"
+                          disabled={deleteMutation.isPending}
+                          onClick={() => {
+                            if (window.confirm("Remove this comment?")) {
+                              deleteMutation.mutate(c.id);
+                            }
+                          }}
+                          className="p-1.5 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                          title="Delete comment"
+                          aria-label="Delete comment"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
 

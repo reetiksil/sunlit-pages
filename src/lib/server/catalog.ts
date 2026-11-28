@@ -3,6 +3,7 @@ import path from "path";
 import { SEED_BOOKS, SEED_CHAPTERS, GENRES as SEED_GENRES } from "@/data/seed";
 import type { Book, Chapter, Genre, Review, ShelfCategory, ReadingProgress } from "@/types";
 import { dataDir } from "@/lib/server/users";
+import { supabaseAdmin } from "@/lib/supabase/admin";
 
 interface UserBookshelfData {
   shelf: Record<string, ShelfCategory>;
@@ -214,16 +215,132 @@ export function deleteGenre(idOrSlug: string): Promise<void> {
 /* USER REVIEWS (WRITE, EDIT, VIEW, DELETE)                              */
 /* ===================================================================== */
 
+interface SupabaseReviewRow {
+  id: string;
+  book_id: string;
+  user_id: string;
+  user_name: string;
+  user_email: string;
+  rating: number;
+  title: string | null;
+  content: string;
+  created_at: string;
+  updated_at: string;
+}
+
+function mapSupabaseReview(row: SupabaseReviewRow): Review {
+  return {
+    id: row.id,
+    bookId: row.book_id,
+    userId: row.user_id,
+    userName: row.user_name,
+    userEmail: row.user_email,
+    rating: Number(row.rating),
+    title: row.title ?? undefined,
+    content: row.content,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+async function syncBookRatingFromSupabase(bookId: string): Promise<void> {
+  if (!supabaseAdmin) return;
+  const { data } = await supabaseAdmin
+    .from("reviews")
+    .select("rating")
+    .eq("book_id", bookId);
+  const ratings = (data ?? []) as Array<{ rating: number }>;
+  const avg =
+    ratings.length > 0
+      ? Math.round((ratings.reduce((sum, r) => sum + Number(r.rating), 0) / ratings.length) * 10) / 10
+      : 0;
+  await mutate((s) => {
+    const book = s.books.find((b) => b.id === bookId);
+    if (book) book.rating = avg;
+  });
+}
+
+export async function resolveCommentTargets(
+  targets: Array<{ targetType: "book" | "chapter"; targetId: string }>
+): Promise<Record<string, { label: string; href: string }>> {
+  const s = await load();
+  const bookById = new Map(s.books.map((b) => [b.id, b]));
+  const chapterById = new Map<string, { book: Book; chapter: Chapter }>();
+  for (const [bookId, list] of Object.entries(s.chapters)) {
+    const book = bookById.get(bookId);
+    if (!book) continue;
+    for (const ch of list) {
+      chapterById.set(ch.id, { book, chapter: ch });
+    }
+  }
+
+  const out: Record<string, { label: string; href: string }> = {};
+  for (const t of targets) {
+    const key = `${t.targetType}:${t.targetId}`;
+    if (t.targetType === "book") {
+      const book = bookById.get(t.targetId) ?? s.books.find((b) => b.slug === t.targetId);
+      if (book) {
+        out[key] = { label: `Book: ${book.title}`, href: `/book/${book.slug}` };
+      }
+    } else {
+      const match = chapterById.get(t.targetId);
+      if (match) {
+        out[key] = {
+          label: `${match.book.title} • Ch. ${match.chapter.number}: ${match.chapter.title}`,
+          href: `/book/${match.book.slug}/chapter/${match.chapter.number}`,
+        };
+      }
+    }
+  }
+  return out;
+}
+
 export async function listReviews(bookId: string): Promise<Review[]> {
   const s = await load();
   const book = s.books.find((b) => b.id === bookId || b.slug === bookId);
   if (!book) return [];
+
+  if (supabaseAdmin) {
+    const { data, error } = await supabaseAdmin
+      .from("reviews")
+      .select("id, book_id, user_id, user_name, user_email, rating, title, content, created_at, updated_at")
+      .eq("book_id", book.id)
+      .order("created_at", { ascending: false });
+    if (error) {
+      console.error("[Supabase] listReviews error:", error.message);
+      throw new Error("Could not load reviews.");
+    }
+    return ((data ?? []) as SupabaseReviewRow[]).map(mapSupabaseReview);
+  }
+
   const list = s.reviews[book.id] ?? [];
   return [...list].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 }
 
 export async function listUserReviews(userId: string): Promise<Array<Review & { bookTitle: string; bookSlug: string }>> {
   const s = await load();
+  const bookById = new Map(s.books.map((b) => [b.id, b]));
+
+  if (supabaseAdmin) {
+    const { data, error } = await supabaseAdmin
+      .from("reviews")
+      .select("id, book_id, user_id, user_name, user_email, rating, title, content, created_at, updated_at")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false });
+    if (error) {
+      console.error("[Supabase] listUserReviews error:", error.message);
+      throw new Error("Could not load user reviews.");
+    }
+    return ((data ?? []) as SupabaseReviewRow[]).map((row) => {
+      const book = bookById.get(row.book_id);
+      return {
+        ...mapSupabaseReview(row),
+        bookTitle: book?.title ?? "Unknown Book",
+        bookSlug: book?.slug ?? "",
+      };
+    });
+  }
+
   const results: Array<Review & { bookTitle: string; bookSlug: string }> = [];
   for (const book of s.books) {
     const bookReviews = s.reviews[book.id] ?? [];
@@ -236,7 +353,63 @@ export async function listUserReviews(userId: string): Promise<Array<Review & { 
   return results.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 }
 
-export function upsertReview(review: Review): Promise<Review> {
+export async function upsertReview(review: Review): Promise<Review> {
+  if (supabaseAdmin) {
+    const s = await load();
+    const book = s.books.find((b) => b.id === review.bookId || b.slug === review.bookId);
+    if (!book) throw new Error("Book not found.");
+    const bookId = book.id;
+
+    const { data: existing, error: fetchErr } = await supabaseAdmin
+      .from("reviews")
+      .select("id, user_id, created_at")
+      .eq("book_id", bookId)
+      .eq("user_id", review.userId)
+      .maybeSingle();
+
+    if (fetchErr) {
+      console.error("[Supabase] upsertReview lookup error:", fetchErr.message);
+      throw new Error("Could not save review.");
+    }
+
+    const now = new Date().toISOString();
+    const existingRow = existing as { id: string; user_id: string; created_at: string } | null;
+    if (review.id && existingRow && existingRow.id !== review.id && existingRow.user_id !== review.userId) {
+      throw new Error("Not authorized to edit this review.");
+    }
+
+    const rowId = existingRow?.id ?? review.id;
+    const createdAt = existingRow?.created_at ?? now;
+
+    const { data: saved, error: upsertErr } = await supabaseAdmin
+      .from("reviews")
+      .upsert(
+        {
+          id: rowId,
+          book_id: bookId,
+          user_id: review.userId,
+          user_name: review.userName,
+          user_email: review.userEmail,
+          rating: review.rating,
+          title: review.title ?? null,
+          content: review.content,
+          created_at: createdAt,
+          updated_at: now,
+        },
+        { onConflict: "book_id,user_id" }
+      )
+      .select("id, book_id, user_id, user_name, user_email, rating, title, content, created_at, updated_at")
+      .single();
+
+    if (upsertErr || !saved) {
+      console.error("[Supabase] upsertReview error:", upsertErr?.message);
+      throw new Error("Could not save review.");
+    }
+
+    await syncBookRatingFromSupabase(bookId);
+    return mapSupabaseReview(saved as SupabaseReviewRow);
+  }
+
   return mutate((s) => {
     const book = s.books.find((b) => b.id === review.bookId || b.slug === review.bookId);
     if (!book) throw new Error("Book not found.");
@@ -273,7 +446,33 @@ export function upsertReview(review: Review): Promise<Review> {
   });
 }
 
-export function deleteReview(bookId: string, reviewId: string): Promise<void> {
+export async function deleteReview(bookId: string, reviewId: string): Promise<void> {
+  if (supabaseAdmin) {
+    const s = await load();
+    const book = s.books.find((b) => b.id === bookId || b.slug === bookId);
+    if (!book) return;
+
+    await supabaseAdmin
+      .from("reactions")
+      .delete()
+      .eq("target_type", "review")
+      .eq("target_id", reviewId);
+
+    const { error } = await supabaseAdmin
+      .from("reviews")
+      .delete()
+      .eq("id", reviewId)
+      .eq("book_id", book.id);
+
+    if (error) {
+      console.error("[Supabase] deleteReview error:", error.message);
+      throw new Error("Could not delete review.");
+    }
+
+    await syncBookRatingFromSupabase(book.id);
+    return;
+  }
+
   return mutate((s) => {
     const book = s.books.find((b) => b.id === bookId || b.slug === bookId);
     if (!book) return;

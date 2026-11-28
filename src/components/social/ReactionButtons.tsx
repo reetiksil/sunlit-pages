@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { ThumbsUp, ThumbsDown } from "lucide-react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getReaction, toggleReaction } from "@/services/api";
 import { useAuthStore } from "@/stores/useAuthStore";
 import type { ReactionSummary, ReactionTargetType, ReactionType } from "@/types";
@@ -30,6 +30,7 @@ export function ReactionButtons({
   size = "sm",
 }: ReactionButtonsProps) {
   const user = useAuthStore((s) => s.user);
+  const queryClient = useQueryClient();
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [summary, setSummary] = useState<ReactionSummary>({
     likeCount: initialLikeCount,
@@ -62,6 +63,12 @@ export function ReactionButtons({
     onSuccess: (updated) => {
       setSummary(updated);
       setAuthNotice(null);
+      queryClient.setQueryData(["reaction", targetType, targetId, user?.id ?? "guest"], updated);
+      if (targetType === "review") {
+        queryClient.invalidateQueries({ queryKey: ["reviews"] });
+      } else if (targetType === "comment") {
+        queryClient.invalidateQueries({ queryKey: ["comments"] });
+      }
     },
     onError: (err) => {
       setAuthNotice(err instanceof Error ? err.message : "Could not update reaction.");
