@@ -78,12 +78,18 @@ export default function AdminDashboardPage() {
   const isAdmin = user?.role === "admin";
   const queryClient = useQueryClient();
 
+  const [tab, setTab] = useState<"overview" | "books" | "editor" | "requests" | "users">("overview");
   const { data: books = [] } = useQuery({ queryKey: ["books-all"], queryFn: getAllBooks, enabled: isAdmin });
-  const { data: users = [] } = useQuery({ queryKey: ["users"], queryFn: getUsers, enabled: isAdmin });
+  const { data: users = [], refetch: refetchUsers, isFetching: isFetchingUsers } = useQuery({
+    queryKey: ["users"],
+    queryFn: getUsers,
+    enabled: isAdmin,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+    refetchInterval: tab === "users" ? 15_000 : false,
+  });
   const { data: requests = [] } = useQuery({ queryKey: ["admin-requests"], queryFn: getAdminRequests, enabled: isAdmin });
   const { data: genres = [] } = useQuery({ queryKey: ["genres"], queryFn: getGenres });
-
-  const [tab, setTab] = useState<"overview" | "books" | "editor" | "requests" | "users">("overview");
   const [search, setSearch] = useState("");
   const [flash, setFlash] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 

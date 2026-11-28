@@ -3,6 +3,7 @@ import path from "path";
 import { randomInt, createHash } from "crypto";
 import nodemailer from "nodemailer";
 import { dataDir } from "@/lib/server/users";
+import { supabaseAdmin } from "@/lib/supabase/admin";
 
 export type OtpPurpose = "admin-reset" | "register-verify" | "book-request";
 
@@ -50,6 +51,52 @@ async function saveOtps(otps: StoredOtp[]): Promise<void> {
 export async function createOtp(email: string, purpose: OtpPurpose): Promise<{ code: string; expiresAt: number }> {
   const normalizedEmail = email.toLowerCase().trim();
   const now = Date.now();
+  const code = randomInt(100000, 999999).toString();
+  const hash = hashOtp(normalizedEmail, code, purpose);
+  const expiresAt = now + 10 * 60 * 1000; // 10 minutes
+  const id = `otp-${now}-${randomInt(1000, 9999)}`;
+
+  if (supabaseAdmin) {
+    const { count, error: countErr } = await supabaseAdmin
+      .from("otp_tokens")
+      .select("id", { count: "exact", head: true })
+      .eq("email", normalizedEmail)
+      .eq("purpose", purpose)
+      .gt("created_at", now - 10 * 60 * 1000);
+
+    if (countErr) {
+      console.error("[Supabase] createOtp count error:", countErr.message);
+      throw new Error("Could not generate verification code.");
+    }
+    if ((count ?? 0) >= 4) {
+      throw new Error("Too many OTP requests. Please wait 10 minutes before requesting another code.");
+    }
+
+    // Invalidate older unused codes for this email and purpose
+    await supabaseAdmin
+      .from("otp_tokens")
+      .update({ used: true })
+      .eq("email", normalizedEmail)
+      .eq("purpose", purpose)
+      .eq("used", false);
+
+    const { error: insertErr } = await supabaseAdmin.from("otp_tokens").insert({
+      id,
+      email: normalizedEmail,
+      hash,
+      purpose,
+      expires_at: expiresAt,
+      attempts_left: 5,
+      used: false,
+      created_at: now,
+    });
+    if (insertErr) {
+      console.error("[Supabase] createOtp insert error:", insertErr.message);
+      throw new Error("Could not store verification code.");
+    }
+    return { code, expiresAt };
+  }
+
   const otps = await loadOtps();
 
   // Rate limit: max 4 active OTP requests per email in 10 minutes
@@ -60,18 +107,13 @@ export async function createOtp(email: string, purpose: OtpPurpose): Promise<{ c
     throw new Error("Too many OTP requests. Please wait 10 minutes before requesting another code.");
   }
 
-  // Generate 6-digit numeric OTP (100000 - 999999)
-  const code = randomInt(100000, 999999).toString();
-  const hash = hashOtp(normalizedEmail, code, purpose);
-  const expiresAt = now + 10 * 60 * 1000; // 10 minutes
-
   // Invalidate any older unused code for this email and purpose
   const cleaned = otps.map((o) =>
     o.email === normalizedEmail && o.purpose === purpose ? { ...o, used: true } : o
   );
 
   const entry: StoredOtp = {
-    id: `otp-${now}-${randomInt(1000, 9999)}`,
+    id,
     email: normalizedEmail,
     hash,
     purpose,
@@ -93,6 +135,50 @@ export async function verifyOtpCode(
 ): Promise<{ ok: boolean; error?: string }> {
   const normalizedEmail = email.toLowerCase().trim();
   const now = Date.now();
+  const expectedHash = hashOtp(normalizedEmail, code.trim(), purpose);
+
+  if (supabaseAdmin) {
+    const { data, error } = await supabaseAdmin
+      .from("otp_tokens")
+      .select("id, hash, attempts_left, expires_at")
+      .eq("email", normalizedEmail)
+      .eq("purpose", purpose)
+      .eq("used", false)
+      .gt("expires_at", now)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (error) {
+      console.error("[Supabase] verifyOtpCode lookup error:", error.message);
+      return { ok: false, error: "Could not verify code right now." };
+    }
+    if (!data) {
+      return { ok: false, error: "The verification code is invalid or has expired. Please request a new one." };
+    }
+
+    const row = data as { id: string; hash: string; attempts_left: number; expires_at: number };
+    if (row.attempts_left <= 0) {
+      await supabaseAdmin.from("otp_tokens").update({ used: true }).eq("id", row.id);
+      return { ok: false, error: "Too many failed attempts. This code has been invalidated for security." };
+    }
+
+    if (row.hash !== expectedHash) {
+      const nextLeft = row.attempts_left - 1;
+      await supabaseAdmin
+        .from("otp_tokens")
+        .update({ attempts_left: nextLeft, used: nextLeft <= 0 })
+        .eq("id", row.id);
+      return {
+        ok: false,
+        error: `Incorrect code. ${nextLeft > 0 ? `${nextLeft} attempts remaining.` : "Code expired."}`,
+      };
+    }
+
+    await supabaseAdmin.from("otp_tokens").update({ used: true }).eq("id", row.id);
+    return { ok: true };
+  }
+
   const otps = await loadOtps();
 
   const entry = otps.find(
@@ -109,7 +195,6 @@ export async function verifyOtpCode(
     return { ok: false, error: "Too many failed attempts. This code has been invalidated for security." };
   }
 
-  const expectedHash = hashOtp(normalizedEmail, code.trim(), purpose);
   if (entry.hash !== expectedHash) {
     entry.attemptsLeft -= 1;
     if (entry.attemptsLeft <= 0) entry.used = true;

@@ -63,6 +63,7 @@ export function Header() {
   const logout = useAuthStore((s) => s.logout);
 
   const [scrolled, setScrolled] = useState(false);
+  const [mounted, setMounted] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Book[]>([]);
@@ -71,6 +72,7 @@ export function Header() {
   const searchRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    setMounted(true);
     const onScroll = () => setScrolled(window.scrollY > 20);
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
@@ -109,7 +111,7 @@ export function Header() {
 
   if (pathname.includes("/chapter/")) return null;
 
-  const isAdmin = user?.role === "admin";
+  const isAdmin = mounted && user?.role === "admin";
   const isAdminPage = pathname.startsWith("/admin");
   const submitSearch = () => {
     if (!query.trim()) return;
@@ -205,7 +207,7 @@ export function Header() {
           <ThemeToggle />
 
           <div className="hidden items-center gap-2 sm:flex">
-            {status === "loading" ? (
+            {!mounted || status === "loading" ? (
               <span className="h-10 w-24" aria-hidden />
             ) : user ? (
               <>

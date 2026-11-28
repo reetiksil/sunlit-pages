@@ -3,6 +3,7 @@ import path from "path";
 import os from "os";
 import { randomBytes, randomUUID, scrypt as scryptCb, timingSafeEqual } from "crypto";
 import type { Role } from "@/lib/session";
+import { supabaseAdmin } from "@/lib/supabase/admin";
 
 export interface StoredUser {
   id: string;
@@ -44,8 +45,6 @@ export function dataDir(): string {
   if (process.env.DATA_DIR) {
     return path.resolve(process.env.DATA_DIR);
   }
-  // Serverless environments (Vercel, AWS Lambda, Netlify functions) have a read-only root filesystem.
-  // /tmp is the writable storage directory on serverless runtimes.
   if (
     process.env.VERCEL ||
     process.env.AWS_LAMBDA_FUNCTION_NAME ||
@@ -88,7 +87,7 @@ export function dummyVerify(password: string): Promise<boolean> {
   return dummyHashPromise.then((h) => verifyPassword(password, h)).then(() => false);
 }
 
-/* ---------- file-backed store with serialized writes ---------- */
+/* ---------- file-backed fallback store ---------- */
 
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -116,10 +115,41 @@ async function writeUsers(users: StoredUser[]): Promise<void> {
   await fs.rename(tmp, usersFile());
 }
 
-/** Emails listed in ADMIN_EMAILS (comma-separated) become admins. Never read from client input. */
+/* ---------- Supabase helpers ---------- */
+
+interface SupabaseUserRow {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+  password_hash: string;
+  is_verified: boolean;
+  is_banned: boolean;
+  warnings: number;
+  joined_at: string;
+}
+
+const USER_COLS = "id, name, email, role, password_hash, is_verified, is_banned, warnings, joined_at";
+
+function mapSupabaseUser(row: SupabaseUserRow): StoredUser {
+  return {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    role: row.role,
+    passwordHash: row.password_hash,
+    isVerified: Boolean(row.is_verified),
+    isBanned: Boolean(row.is_banned),
+    warnings: Number(row.warnings ?? 0),
+    joinedAt: row.joined_at,
+  };
+}
+
+/** Emails listed in ADMIN_EMAILS or ADMIN_EMAIL become admins. Never read from client input. */
 export function adminEmails(): Set<string> {
+  const combined = [process.env.ADMIN_EMAILS ?? "", process.env.ADMIN_EMAIL ?? ""].join(",");
   return new Set(
-    (process.env.ADMIN_EMAILS ?? "")
+    combined
       .split(",")
       .map((e) => e.trim().toLowerCase())
       .filter(Boolean)
@@ -127,16 +157,55 @@ export function adminEmails(): Set<string> {
 }
 
 export async function findUserByEmail(email: string): Promise<StoredUser | null> {
+  const normalized = email.toLowerCase().trim();
+  if (supabaseAdmin) {
+    const { data, error } = await supabaseAdmin
+      .from("users")
+      .select(USER_COLS)
+      .eq("email", normalized)
+      .maybeSingle();
+    if (error) {
+      console.error("[Supabase] findUserByEmail error:", error.message);
+      throw new Error("Could not look up user.");
+    }
+    return data ? mapSupabaseUser(data as SupabaseUserRow) : null;
+  }
+
   const users = await readUsers();
-  return users.find((u) => u.email === email.toLowerCase()) ?? null;
+  return users.find((u) => u.email === normalized) ?? null;
 }
 
 export async function findUserById(id: string): Promise<StoredUser | null> {
+  if (supabaseAdmin) {
+    const { data, error } = await supabaseAdmin
+      .from("users")
+      .select(USER_COLS)
+      .eq("id", id)
+      .maybeSingle();
+    if (error) {
+      console.error("[Supabase] findUserById error:", error.message);
+      throw new Error("Could not look up user.");
+    }
+    return data ? mapSupabaseUser(data as SupabaseUserRow) : null;
+  }
+
   const users = await readUsers();
   return users.find((u) => u.id === id) ?? null;
 }
 
 export async function listUsers(): Promise<PublicUser[]> {
+  if (supabaseAdmin) {
+    const { data, error } = await supabaseAdmin
+      .from("users")
+      .select(USER_COLS)
+      .order("joined_at", { ascending: false });
+    if (error) {
+      console.error("[Supabase] listUsers error:", error.message);
+      throw new Error("Could not list users.");
+    }
+    return ((data ?? []) as SupabaseUserRow[]).map((r) => toPublicUser(mapSupabaseUser(r)));
+  }
+
   return (await readUsers()).map(toPublicUser);
 }
 
@@ -147,19 +216,52 @@ export class DuplicateEmailError extends Error {
 }
 
 export async function createUser(input: { name: string; email: string; password: string }): Promise<StoredUser> {
-  const email = input.email.toLowerCase();
+  const email = input.email.toLowerCase().trim();
   const passwordHash = await hashPassword(input.password);
+  const isAdmin = adminEmails().has(email);
+
+  if (supabaseAdmin) {
+    const existing = await findUserByEmail(email);
+    if (existing) {
+      throw new DuplicateEmailError();
+    }
+
+    const { data, error } = await supabaseAdmin
+      .from("users")
+      .insert({
+        id: randomUUID(),
+        name: input.name,
+        email,
+        role: isAdmin ? "admin" : "reader",
+        password_hash: passwordHash,
+        is_verified: isAdmin,
+        is_banned: false,
+        warnings: 0,
+        joined_at: new Date().toISOString(),
+      })
+      .select(USER_COLS)
+      .single();
+
+    if (error || !data) {
+      if (error?.code === "23505") throw new DuplicateEmailError();
+      console.error("[Supabase] createUser insert error:", error?.message);
+      throw new Error("Could not create the account.");
+    }
+    return mapSupabaseUser(data as SupabaseUserRow);
+  }
+
   return serialize(async () => {
     const users = await readUsers();
-    if (users.some((u) => u.email === email)) throw new DuplicateEmailError();
+    if (users.some((u) => u.email === email)) {
+      throw new DuplicateEmailError();
+    }
     const user: StoredUser = {
       id: randomUUID(),
       name: input.name,
       email,
-      // The only place a role is assigned at creation: server-side, from env config.
-      role: adminEmails().has(email) ? "admin" : "reader",
+      role: isAdmin ? "admin" : "reader",
       passwordHash,
-      isVerified: adminEmails().has(email),
+      isVerified: isAdmin,
       joinedAt: new Date().toISOString(),
     };
     await writeUsers([...users, user]);
@@ -172,6 +274,40 @@ export async function ensureEnvAdmin(): Promise<StoredUser | null> {
   const adminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
   const adminPass = process.env.ADMIN_PASSWORD;
   if (!adminEmail || !adminPass) return null;
+
+  if (supabaseAdmin) {
+    const existing = await findUserByEmail(adminEmail);
+    if (existing) {
+      if (existing.role !== "admin" || !existing.isVerified) {
+        const { data } = await supabaseAdmin
+          .from("users")
+          .update({ role: "admin", is_verified: true })
+          .eq("id", existing.id)
+          .select(USER_COLS)
+          .single();
+        return data ? mapSupabaseUser(data as SupabaseUserRow) : existing;
+      }
+      return existing;
+    }
+    const passwordHash = await hashPassword(adminPass);
+    const { data, error } = await supabaseAdmin
+      .from("users")
+      .insert({
+        id: randomUUID(),
+        name: process.env.ADMIN_NAME || "Head Curator",
+        email: adminEmail,
+        role: "admin",
+        password_hash: passwordHash,
+        is_verified: true,
+        is_banned: false,
+        warnings: 0,
+        joined_at: new Date().toISOString(),
+      })
+      .select(USER_COLS)
+      .single();
+    if (error || !data) return null;
+    return mapSupabaseUser(data as SupabaseUserRow);
+  }
 
   return serialize(async () => {
     const users = await readUsers();
@@ -201,6 +337,20 @@ export async function ensureEnvAdmin(): Promise<StoredUser | null> {
 
 export async function markUserVerified(email: string): Promise<StoredUser | null> {
   const normalized = email.toLowerCase().trim();
+  if (supabaseAdmin) {
+    const { data, error } = await supabaseAdmin
+      .from("users")
+      .update({ is_verified: true })
+      .eq("email", normalized)
+      .select(USER_COLS)
+      .maybeSingle();
+    if (error) {
+      console.error("[Supabase] markUserVerified error:", error.message);
+      return null;
+    }
+    return data ? mapSupabaseUser(data as SupabaseUserRow) : null;
+  }
+
   return serialize(async () => {
     const users = await readUsers();
     const idx = users.findIndex((u) => u.email === normalized);
@@ -214,6 +364,21 @@ export async function markUserVerified(email: string): Promise<StoredUser | null
 export async function updateUserPassword(email: string, newPass: string): Promise<boolean> {
   const normalized = email.toLowerCase().trim();
   const passwordHash = await hashPassword(newPass);
+
+  if (supabaseAdmin) {
+    const { data, error } = await supabaseAdmin
+      .from("users")
+      .update({ password_hash: passwordHash })
+      .eq("email", normalized)
+      .select("id")
+      .maybeSingle();
+    if (error) {
+      console.error("[Supabase] updateUserPassword error:", error.message);
+      return false;
+    }
+    return Boolean(data);
+  }
+
   return serialize(async () => {
     const users = await readUsers();
     const idx = users.findIndex((u) => u.email === normalized);
@@ -224,10 +389,41 @@ export async function updateUserPassword(email: string, newPass: string): Promis
   });
 }
 
-/** Create or promote an admin. Used by `npm run seed:admin` and nothing reachable from HTTP. */
 export async function upsertAdmin(input: { name: string; email: string; password: string }): Promise<StoredUser> {
-  const email = input.email.toLowerCase();
+  const email = input.email.toLowerCase().trim();
   const passwordHash = await hashPassword(input.password);
+
+  if (supabaseAdmin) {
+    const existing = await findUserByEmail(email);
+    if (existing) {
+      const { data, error } = await supabaseAdmin
+        .from("users")
+        .update({ role: "admin", password_hash: passwordHash, is_verified: true })
+        .eq("id", existing.id)
+        .select(USER_COLS)
+        .single();
+      if (error || !data) throw new Error("Could not update admin.");
+      return mapSupabaseUser(data as SupabaseUserRow);
+    }
+    const { data, error } = await supabaseAdmin
+      .from("users")
+      .insert({
+        id: randomUUID(),
+        name: input.name,
+        email,
+        role: "admin",
+        password_hash: passwordHash,
+        is_verified: true,
+        is_banned: false,
+        warnings: 0,
+        joined_at: new Date().toISOString(),
+      })
+      .select(USER_COLS)
+      .single();
+    if (error || !data) throw new Error("Could not create admin.");
+    return mapSupabaseUser(data as SupabaseUserRow);
+  }
+
   return serialize(async () => {
     const users = await readUsers();
     const idx = users.findIndex((u) => u.email === email);
@@ -249,9 +445,19 @@ export async function upsertAdmin(input: { name: string; email: string; password
   });
 }
 
-/** Promote users whose email is in ADMIN_EMAILS (idempotent). Never demotes. */
+/** Promote users whose email is in ADMIN_EMAILS/ADMIN_EMAIL (idempotent). Never demotes. */
 export async function syncEnvAdmin(user: StoredUser): Promise<StoredUser> {
   if (user.role === "admin" || !adminEmails().has(user.email)) return user;
+  if (supabaseAdmin) {
+    const { data } = await supabaseAdmin
+      .from("users")
+      .update({ role: "admin", is_verified: true })
+      .eq("id", user.id)
+      .select(USER_COLS)
+      .maybeSingle();
+    return data ? mapSupabaseUser(data as SupabaseUserRow) : user;
+  }
+
   return serialize(async () => {
     const users = await readUsers();
     const idx = users.findIndex((u) => u.id === user.id);
@@ -263,11 +469,27 @@ export async function syncEnvAdmin(user: StoredUser): Promise<StoredUser> {
 }
 
 export async function banUser(id: string, isBanned: boolean): Promise<StoredUser | null> {
+  if (supabaseAdmin) {
+    const existing = await findUserById(id);
+    if (!existing) return null;
+    if (existing.role === "admin") throw new Error("Cannot ban an administrator.");
+    const patch: Record<string, unknown> = { is_banned: isBanned };
+    if (!isBanned) patch.warnings = 0;
+
+    const { data, error } = await supabaseAdmin
+      .from("users")
+      .update(patch)
+      .eq("id", id)
+      .select(USER_COLS)
+      .single();
+    if (error || !data) throw new Error("Could not update user.");
+    return mapSupabaseUser(data as SupabaseUserRow);
+  }
+
   return serialize(async () => {
     const users = await readUsers();
     const idx = users.findIndex((u) => u.id === id);
     if (idx < 0) return null;
-    // Don't allow banning admins
     if (users[idx].role === "admin") throw new Error("Cannot ban an administrator.");
     users[idx].isBanned = isBanned;
     if (!isBanned) {
@@ -282,6 +504,25 @@ export async function banUser(id: string, isBanned: boolean): Promise<StoredUser
  * Issues a formal warning to a user. Automatically bans the user on their 3rd warning.
  */
 export async function warnUser(id: string): Promise<PublicUser | null> {
+  if (supabaseAdmin) {
+    const existing = await findUserById(id);
+    if (!existing) return null;
+    if (existing.role === "admin") throw new Error("Cannot warn an administrator.");
+
+    const nextWarnings = (existing.warnings ?? 0) + 1;
+    const { data, error } = await supabaseAdmin
+      .from("users")
+      .update({
+        warnings: nextWarnings,
+        is_banned: nextWarnings >= 3 ? true : existing.isBanned ?? false,
+      })
+      .eq("id", id)
+      .select(USER_COLS)
+      .single();
+    if (error || !data) throw new Error("Could not warn user.");
+    return toPublicUser(mapSupabaseUser(data as SupabaseUserRow));
+  }
+
   return serialize(async () => {
     const users = await readUsers();
     const idx = users.findIndex((u) => u.id === id);
@@ -299,6 +540,15 @@ export async function warnUser(id: string): Promise<PublicUser | null> {
 }
 
 export async function deleteUser(id: string): Promise<boolean> {
+  if (supabaseAdmin) {
+    const existing = await findUserById(id);
+    if (!existing) return false;
+    if (existing.role === "admin") throw new Error("Cannot delete an administrator account.");
+    const { error } = await supabaseAdmin.from("users").delete().eq("id", id);
+    if (error) throw new Error("Could not delete user.");
+    return true;
+  }
+
   return serialize(async () => {
     const users = await readUsers();
     const user = users.find((u) => u.id === id);

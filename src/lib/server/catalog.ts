@@ -70,15 +70,197 @@ function mutate<T>(fn: (s: CatalogState) => T): Promise<T> {
 /* BOOKS & CHAPTERS                                                      */
 /* ===================================================================== */
 
+interface SupabaseBookRow {
+  id: string;
+  slug: string;
+  title: string;
+  author: string;
+  blurb: string;
+  description: string;
+  status: "ongoing" | "completed";
+  genres: string[];
+  rating: number;
+  views: number;
+  featured: boolean;
+  weekly_rank: number | null;
+  chapter_count: number;
+  cover_style: Book["coverStyle"];
+  cover_image_url: string | null;
+  language: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface SupabaseChapterRow {
+  id: string;
+  book_id: string;
+  number: number;
+  title: string;
+  content: string[];
+  word_count: number;
+  status: "published" | "draft";
+  published_at: string;
+}
+
+interface SupabaseGenreRow {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  color_token: Genre["colorToken"] | null;
+}
+
+const BOOK_COLS =
+  "id, slug, title, author, blurb, description, status, genres, rating, views, featured, weekly_rank, chapter_count, cover_style, cover_image_url, language, created_at, updated_at";
+
+function mapSupabaseBook(r: SupabaseBookRow): Book {
+  return {
+    id: r.id,
+    slug: r.slug,
+    title: r.title,
+    author: r.author,
+    blurb: r.blurb ?? "",
+    description: r.description ?? "",
+    status: r.status ?? "ongoing",
+    genres: Array.isArray(r.genres) ? r.genres : [],
+    rating: Number(r.rating ?? 0),
+    views: Number(r.views ?? 0),
+    featured: Boolean(r.featured),
+    weeklyRank: r.weekly_rank ?? undefined,
+    chapterCount: Number(r.chapter_count ?? 0),
+    coverStyle: r.cover_style ?? {
+      gradientFrom: "#FCE7B2",
+      gradientTo: "#F7C59F",
+      accentColor: "#2F3B4A",
+      motif: "sun",
+    },
+    coverImageUrl: r.cover_image_url ?? undefined,
+    language: r.language ?? "English",
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  };
+}
+
+function mapSupabaseChapter(r: SupabaseChapterRow): Chapter {
+  return {
+    id: r.id,
+    bookId: r.book_id,
+    number: Number(r.number),
+    title: r.title,
+    content: Array.isArray(r.content) ? r.content : [],
+    wordCount: Number(r.word_count ?? 0),
+    status: r.status ?? "published",
+    publishedAt: r.published_at,
+  };
+}
+
+function mapSupabaseGenre(r: SupabaseGenreRow): Genre {
+  return {
+    id: r.id,
+    slug: r.slug,
+    name: r.name,
+    description: r.description ?? "",
+    colorToken: r.color_token ?? "primary",
+  };
+}
+
+async function findSupabaseBook(bookIdOrSlug: string): Promise<Book | null> {
+  if (!supabaseAdmin) return null;
+  const { data, error } = await supabaseAdmin
+    .from("books")
+    .select(BOOK_COLS)
+    .or(`id.eq.${bookIdOrSlug},slug.eq.${bookIdOrSlug}`)
+    .maybeSingle();
+  if (error) {
+    console.error("[Supabase] findSupabaseBook error:", error.message);
+    return null;
+  }
+  return data ? mapSupabaseBook(data as SupabaseBookRow) : null;
+}
+
 export async function listBooks(): Promise<Book[]> {
+  if (supabaseAdmin) {
+    const { data, error } = await supabaseAdmin
+      .from("books")
+      .select(BOOK_COLS)
+      .order("updated_at", { ascending: false });
+    if (error) {
+      console.error("[Supabase] listBooks error:", error.message);
+      throw new Error("Could not load books.");
+    }
+    return ((data ?? []) as SupabaseBookRow[]).map(mapSupabaseBook);
+  }
   return [...(await load()).books];
 }
 
 export async function listChapters(bookId: string): Promise<Chapter[]> {
+  if (supabaseAdmin) {
+    const { data, error } = await supabaseAdmin
+      .from("chapters")
+      .select("id, book_id, number, title, content, word_count, status, published_at")
+      .eq("book_id", bookId)
+      .order("number", { ascending: true });
+    if (error) {
+      console.error("[Supabase] listChapters error:", error.message);
+      throw new Error("Could not load chapters.");
+    }
+    return ((data ?? []) as SupabaseChapterRow[]).map(mapSupabaseChapter);
+  }
   return [...((await load()).chapters[bookId] ?? [])].sort((a, b) => a.number - b.number);
 }
 
-export function upsertBook(book: Book): Promise<Book> {
+export async function upsertBook(book: Book): Promise<Book> {
+  if (supabaseAdmin) {
+    const { data: existingById } = await supabaseAdmin
+      .from("books")
+      .select("id")
+      .eq("id", book.id)
+      .maybeSingle();
+
+    if (!existingById) {
+      const { data: slugTaken } = await supabaseAdmin
+        .from("books")
+        .select("id")
+        .eq("slug", book.slug)
+        .maybeSingle();
+      if (slugTaken) throw new Error("A book with this slug already exists.");
+    }
+
+    const { data, error } = await supabaseAdmin
+      .from("books")
+      .upsert(
+        {
+          id: book.id,
+          slug: book.slug,
+          title: book.title,
+          author: book.author,
+          blurb: book.blurb,
+          description: book.description,
+          status: book.status,
+          genres: book.genres,
+          rating: book.rating ?? 0,
+          views: book.views ?? 0,
+          featured: Boolean(book.featured),
+          weekly_rank: book.weeklyRank ?? null,
+          chapter_count: book.chapterCount ?? 0,
+          cover_style: book.coverStyle,
+          cover_image_url: book.coverImageUrl ?? null,
+          language: book.language ?? "English",
+          created_at: book.createdAt || new Date().toISOString(),
+          updated_at: book.updatedAt || new Date().toISOString(),
+        },
+        { onConflict: "id" }
+      )
+      .select(BOOK_COLS)
+      .single();
+
+    if (error || !data) {
+      console.error("[Supabase] upsertBook error:", error?.message);
+      throw new Error("Could not save book.");
+    }
+    return mapSupabaseBook(data as SupabaseBookRow);
+  }
+
   return mutate((s) => {
     const idx = s.books.findIndex((b) => b.id === book.id);
     if (idx >= 0) s.books[idx] = book;
@@ -91,7 +273,19 @@ export function upsertBook(book: Book): Promise<Book> {
   });
 }
 
-export function deleteBook(id: string): Promise<void> {
+export async function deleteBook(id: string): Promise<void> {
+  if (supabaseAdmin) {
+    await supabaseAdmin.from("chapters").delete().eq("book_id", id);
+    await supabaseAdmin.from("reviews").delete().eq("book_id", id);
+    await supabaseAdmin.from("comments").delete().eq("target_type", "book").eq("target_id", id);
+    const { error } = await supabaseAdmin.from("books").delete().eq("id", id);
+    if (error) {
+      console.error("[Supabase] deleteBook error:", error.message);
+      throw new Error("Could not delete book.");
+    }
+    return;
+  }
+
   return mutate((s) => {
     s.books = s.books.filter((b) => b.id !== id);
     delete s.chapters[id];
@@ -100,7 +294,47 @@ export function deleteBook(id: string): Promise<void> {
   });
 }
 
-export function saveChapter(bookId: string, chapter: Chapter): Promise<Chapter> {
+export async function saveChapter(bookId: string, chapter: Chapter): Promise<Chapter> {
+  if (supabaseAdmin) {
+    const book = await findSupabaseBook(bookId);
+    if (!book) throw new Error("Book not found.");
+
+    const { data, error } = await supabaseAdmin
+      .from("chapters")
+      .upsert(
+        {
+          id: chapter.id,
+          book_id: book.id,
+          number: chapter.number,
+          title: chapter.title,
+          content: chapter.content,
+          word_count: chapter.wordCount,
+          status: chapter.status,
+          published_at: chapter.publishedAt || new Date().toISOString(),
+        },
+        { onConflict: "id" }
+      )
+      .select("id, book_id, number, title, content, word_count, status, published_at")
+      .single();
+
+    if (error || !data) {
+      console.error("[Supabase] saveChapter error:", error?.message);
+      throw new Error("Could not save chapter.");
+    }
+
+    const { count } = await supabaseAdmin
+      .from("chapters")
+      .select("id", { count: "exact", head: true })
+      .eq("book_id", book.id);
+
+    await supabaseAdmin
+      .from("books")
+      .update({ chapter_count: count ?? 0, updated_at: new Date().toISOString() })
+      .eq("id", book.id);
+
+    return mapSupabaseChapter(data as SupabaseChapterRow);
+  }
+
   return mutate((s) => {
     const book = s.books.find((b) => b.id === bookId);
     if (!book) throw new Error("Book not found.");
@@ -115,7 +349,34 @@ export function saveChapter(bookId: string, chapter: Chapter): Promise<Chapter> 
   });
 }
 
-export function deleteChapter(bookId: string, chapterId: string): Promise<void> {
+export async function deleteChapter(bookId: string, chapterId: string): Promise<void> {
+  if (supabaseAdmin) {
+    const book = await findSupabaseBook(bookId);
+    if (!book) throw new Error("Book not found.");
+
+    const existing = await listChapters(book.id);
+    const startsWithZero = existing.some((c) => c.number === 0);
+    await supabaseAdmin.from("chapters").delete().eq("id", chapterId).eq("book_id", book.id);
+
+    const remaining = existing.filter((c) => c.id !== chapterId);
+    const baseNumber = startsWithZero ? 0 : 1;
+    for (let idx = 0; idx < remaining.length; idx++) {
+      const nextNum = idx + baseNumber;
+      if (remaining[idx].number !== nextNum) {
+        await supabaseAdmin
+          .from("chapters")
+          .update({ number: nextNum })
+          .eq("id", remaining[idx].id);
+      }
+    }
+
+    await supabaseAdmin
+      .from("books")
+      .update({ chapter_count: remaining.length, updated_at: new Date().toISOString() })
+      .eq("id", book.id);
+    return;
+  }
+
   return mutate((s) => {
     const book = s.books.find((b) => b.id === bookId);
     if (!book) throw new Error("Book not found.");
@@ -132,7 +393,37 @@ export function deleteChapter(bookId: string, chapterId: string): Promise<void> 
   });
 }
 
-export function reorderChapters(bookId: string, chapterIds: string[]): Promise<Chapter[]> {
+export async function reorderChapters(bookId: string, chapterIds: string[]): Promise<Chapter[]> {
+  if (supabaseAdmin) {
+    const book = await findSupabaseBook(bookId);
+    if (!book) throw new Error("Book not found.");
+    const currentList = await listChapters(book.id);
+    const startsWithZero = currentList.some((c) => c.number === 0);
+    const baseNumber = startsWithZero ? 0 : 1;
+    const map = new Map(currentList.map((c) => [c.id, c]));
+    const reordered: Chapter[] = [];
+    chapterIds.forEach((id, index) => {
+      const ch = map.get(id);
+      if (ch) {
+        ch.number = index + baseNumber;
+        reordered.push(ch);
+        map.delete(id);
+      }
+    });
+    for (const remaining of map.values()) {
+      remaining.number = reordered.length + baseNumber;
+      reordered.push(remaining);
+    }
+    for (const ch of reordered) {
+      await supabaseAdmin.from("chapters").update({ number: ch.number }).eq("id", ch.id);
+    }
+    await supabaseAdmin
+      .from("books")
+      .update({ chapter_count: reordered.length, updated_at: new Date().toISOString() })
+      .eq("id", book.id);
+    return reordered;
+  }
+
   return mutate((s) => {
     const book = s.books.find((b) => b.id === bookId);
     if (!book) throw new Error("Book not found.");
@@ -164,7 +455,25 @@ export function reorderChapters(bookId: string, chapterIds: string[]): Promise<C
 /* REAL VIEW COUNTING (IP-TRACKED & GUEST-ENABLED)                       */
 /* ===================================================================== */
 
-export function recordBookView(bookId: string, ip: string): Promise<number> {
+const recentViewCache = new Map<string, number>();
+
+export async function recordBookView(bookId: string, ip: string): Promise<number> {
+  if (supabaseAdmin) {
+    const book = await findSupabaseBook(bookId);
+    if (!book) return 0;
+    const cleanIp = ip.replace(/[^a-zA-Z0-9.:_-]/g, "").slice(0, 45) || "anonymous";
+    const cacheKey = `${book.id}:${cleanIp}`;
+    const now = Date.now();
+    const last = recentViewCache.get(cacheKey) ?? 0;
+    if (now - last > 30 * 60 * 1000) {
+      recentViewCache.set(cacheKey, now);
+      const nextViews = (book.views || 0) + 1;
+      await supabaseAdmin.from("books").update({ views: nextViews }).eq("id", book.id);
+      return nextViews;
+    }
+    return book.views;
+  }
+
   return mutate((s) => {
     const book = s.books.find((b) => b.id === bookId || b.slug === bookId);
     if (!book) return 0;
@@ -176,7 +485,6 @@ export function recordBookView(bookId: string, ip: string): Promise<number> {
     const now = Date.now();
     const lastViewed = s.viewIps[bookKey][cleanIp] || 0;
 
-    // Rate-limit by IP: 1 view count per book per IP every 30 minutes
     if (now - lastViewed > 30 * 60 * 1000) {
       s.viewIps[bookKey][cleanIp] = now;
       book.views = (book.views || 0) + 1;
@@ -191,10 +499,44 @@ export function recordBookView(bookId: string, ip: string): Promise<number> {
 /* ===================================================================== */
 
 export async function listGenres(): Promise<Genre[]> {
+  if (supabaseAdmin) {
+    const { data, error } = await supabaseAdmin
+      .from("genres")
+      .select("id, slug, name, description, color_token")
+      .order("name", { ascending: true });
+    if (error) {
+      console.error("[Supabase] listGenres error:", error.message);
+      throw new Error("Could not load genres.");
+    }
+    return ((data ?? []) as SupabaseGenreRow[]).map(mapSupabaseGenre);
+  }
   return [...(await load()).genres];
 }
 
-export function createGenre(genre: Genre): Promise<Genre> {
+export async function createGenre(genre: Genre): Promise<Genre> {
+  if (supabaseAdmin) {
+    const { data: existing } = await supabaseAdmin
+      .from("genres")
+      .select("id")
+      .or(`slug.ilike.${genre.slug},name.ilike.${genre.name}`)
+      .maybeSingle();
+    if (existing) throw new Error("A genre with this name or slug already exists.");
+
+    const { data, error } = await supabaseAdmin
+      .from("genres")
+      .insert({
+        id: genre.id,
+        slug: genre.slug,
+        name: genre.name,
+        description: genre.description ?? "",
+        color_token: genre.colorToken ?? "primary",
+      })
+      .select("id, slug, name, description, color_token")
+      .single();
+    if (error || !data) throw new Error("Could not create genre.");
+    return mapSupabaseGenre(data as SupabaseGenreRow);
+  }
+
   return mutate((s) => {
     const exists = s.genres.some(
       (g) => g.slug.toLowerCase() === genre.slug.toLowerCase() || g.name.toLowerCase() === genre.name.toLowerCase()
@@ -205,7 +547,12 @@ export function createGenre(genre: Genre): Promise<Genre> {
   });
 }
 
-export function deleteGenre(idOrSlug: string): Promise<void> {
+export async function deleteGenre(idOrSlug: string): Promise<void> {
+  if (supabaseAdmin) {
+    await supabaseAdmin.from("genres").delete().or(`id.eq.${idOrSlug},slug.eq.${idOrSlug}`);
+    return;
+  }
+
   return mutate((s) => {
     s.genres = s.genres.filter((g) => g.id !== idOrSlug && g.slug !== idOrSlug);
   });
@@ -254,23 +601,38 @@ async function syncBookRatingFromSupabase(bookId: string): Promise<void> {
     ratings.length > 0
       ? Math.round((ratings.reduce((sum, r) => sum + Number(r.rating), 0) / ratings.length) * 10) / 10
       : 0;
-  await mutate((s) => {
-    const book = s.books.find((b) => b.id === bookId);
-    if (book) book.rating = avg;
-  });
+  await supabaseAdmin.from("books").update({ rating: avg }).eq("id", bookId);
 }
 
 export async function resolveCommentTargets(
   targets: Array<{ targetType: "book" | "chapter"; targetId: string }>
 ): Promise<Record<string, { label: string; href: string }>> {
-  const s = await load();
-  const bookById = new Map(s.books.map((b) => [b.id, b]));
+  const books = await listBooks();
+  const bookById = new Map(books.map((b) => [b.id, b]));
   const chapterById = new Map<string, { book: Book; chapter: Chapter }>();
-  for (const [bookId, list] of Object.entries(s.chapters)) {
-    const book = bookById.get(bookId);
-    if (!book) continue;
-    for (const ch of list) {
-      chapterById.set(ch.id, { book, chapter: ch });
+
+  if (supabaseAdmin) {
+    const chIds = Array.from(
+      new Set(targets.filter((t) => t.targetType === "chapter").map((t) => t.targetId))
+    );
+    if (chIds.length > 0) {
+      const { data } = await supabaseAdmin
+        .from("chapters")
+        .select("id, book_id, number, title, content, word_count, status, published_at")
+        .in("id", chIds);
+      for (const row of (data ?? []) as SupabaseChapterRow[]) {
+        const book = bookById.get(row.book_id);
+        if (book) chapterById.set(row.id, { book, chapter: mapSupabaseChapter(row) });
+      }
+    }
+  } else {
+    const s = await load();
+    for (const [bookId, list] of Object.entries(s.chapters)) {
+      const book = bookById.get(bookId);
+      if (!book) continue;
+      for (const ch of list) {
+        chapterById.set(ch.id, { book, chapter: ch });
+      }
     }
   }
 
@@ -278,7 +640,7 @@ export async function resolveCommentTargets(
   for (const t of targets) {
     const key = `${t.targetType}:${t.targetId}`;
     if (t.targetType === "book") {
-      const book = bookById.get(t.targetId) ?? s.books.find((b) => b.slug === t.targetId);
+      const book = bookById.get(t.targetId) ?? books.find((b) => b.slug === t.targetId);
       if (book) {
         out[key] = { label: `Book: ${book.title}`, href: `/book/${book.slug}` };
       }
@@ -296,11 +658,9 @@ export async function resolveCommentTargets(
 }
 
 export async function listReviews(bookId: string): Promise<Review[]> {
-  const s = await load();
-  const book = s.books.find((b) => b.id === bookId || b.slug === bookId);
-  if (!book) return [];
-
   if (supabaseAdmin) {
+    const book = await findSupabaseBook(bookId);
+    if (!book) return [];
     const { data, error } = await supabaseAdmin
       .from("reviews")
       .select("id, book_id, user_id, user_name, user_email, rating, title, content, created_at, updated_at")
@@ -313,25 +673,29 @@ export async function listReviews(bookId: string): Promise<Review[]> {
     return ((data ?? []) as SupabaseReviewRow[]).map(mapSupabaseReview);
   }
 
+  const s = await load();
+  const book = s.books.find((b) => b.id === bookId || b.slug === bookId);
+  if (!book) return [];
   const list = s.reviews[book.id] ?? [];
   return [...list].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 }
 
 export async function listUserReviews(userId: string): Promise<Array<Review & { bookTitle: string; bookSlug: string }>> {
-  const s = await load();
-  const bookById = new Map(s.books.map((b) => [b.id, b]));
-
   if (supabaseAdmin) {
-    const { data, error } = await supabaseAdmin
-      .from("reviews")
-      .select("id, book_id, user_id, user_name, user_email, rating, title, content, created_at, updated_at")
-      .eq("user_id", userId)
-      .order("created_at", { ascending: false });
-    if (error) {
-      console.error("[Supabase] listUserReviews error:", error.message);
+    const [books, reviewsRes] = await Promise.all([
+      listBooks(),
+      supabaseAdmin
+        .from("reviews")
+        .select("id, book_id, user_id, user_name, user_email, rating, title, content, created_at, updated_at")
+        .eq("user_id", userId)
+        .order("created_at", { ascending: false }),
+    ]);
+    if (reviewsRes.error) {
+      console.error("[Supabase] listUserReviews error:", reviewsRes.error.message);
       throw new Error("Could not load user reviews.");
     }
-    return ((data ?? []) as SupabaseReviewRow[]).map((row) => {
+    const bookById = new Map(books.map((b) => [b.id, b]));
+    return ((reviewsRes.data ?? []) as SupabaseReviewRow[]).map((row) => {
       const book = bookById.get(row.book_id);
       return {
         ...mapSupabaseReview(row),
@@ -341,6 +705,7 @@ export async function listUserReviews(userId: string): Promise<Array<Review & { 
     });
   }
 
+  const s = await load();
   const results: Array<Review & { bookTitle: string; bookSlug: string }> = [];
   for (const book of s.books) {
     const bookReviews = s.reviews[book.id] ?? [];
@@ -355,8 +720,7 @@ export async function listUserReviews(userId: string): Promise<Array<Review & { 
 
 export async function upsertReview(review: Review): Promise<Review> {
   if (supabaseAdmin) {
-    const s = await load();
-    const book = s.books.find((b) => b.id === review.bookId || b.slug === review.bookId);
+    const book = await findSupabaseBook(review.bookId);
     if (!book) throw new Error("Book not found.");
     const bookId = book.id;
 
@@ -448,8 +812,7 @@ export async function upsertReview(review: Review): Promise<Review> {
 
 export async function deleteReview(bookId: string, reviewId: string): Promise<void> {
   if (supabaseAdmin) {
-    const s = await load();
-    const book = s.books.find((b) => b.id === bookId || b.slug === bookId);
+    const book = await findSupabaseBook(bookId);
     if (!book) return;
 
     await supabaseAdmin
@@ -497,6 +860,19 @@ export async function deleteReview(bookId: string, reviewId: string): Promise<vo
 export async function getUserBookshelf(
   userId: string
 ): Promise<UserBookshelfData & { initialized: boolean }> {
+  if (supabaseAdmin) {
+    const { data, error } = await supabaseAdmin
+      .from("user_bookshelves")
+      .select("shelf, progress")
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (error || !data) {
+      return { shelf: {}, progress: {}, initialized: false };
+    }
+    const row = data as UserBookshelfData;
+    return { shelf: row.shelf ?? {}, progress: row.progress ?? {}, initialized: true };
+  }
+
   const s = await load();
   const saved = s.userBookshelves[userId];
   if (!saved) {
@@ -505,7 +881,21 @@ export async function getUserBookshelf(
   return { shelf: saved.shelf, progress: saved.progress, initialized: true };
 }
 
-export function saveUserBookshelf(userId: string, data: UserBookshelfData): Promise<void> {
+export async function saveUserBookshelf(userId: string, data: UserBookshelfData): Promise<void> {
+  if (supabaseAdmin) {
+    const existing = await getUserBookshelf(userId);
+    await supabaseAdmin.from("user_bookshelves").upsert(
+      {
+        user_id: userId,
+        shelf: { ...data.shelf },
+        progress: { ...(existing.progress ?? {}), ...data.progress },
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "user_id" }
+    );
+    return;
+  }
+
   return mutate((s) => {
     s.userBookshelves[userId] = {
       shelf: { ...data.shelf },

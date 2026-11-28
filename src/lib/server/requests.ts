@@ -2,6 +2,7 @@ import { promises as fs } from "fs";
 import path from "path";
 import { randomUUID } from "crypto";
 import { dataDir } from "@/lib/server/users";
+import { supabaseAdmin } from "@/lib/supabase/admin";
 import type { BookRequest } from "@/types";
 
 const requestsFile = () => path.join(dataDir(), "requests.json");
@@ -11,6 +12,34 @@ function serialize<T>(task: () => Promise<T>): Promise<T> {
   const run = queue.then(task, task);
   queue = run.catch(() => undefined);
   return run;
+}
+
+interface SupabaseRequestRow {
+  id: string;
+  user_id: string;
+  user_email: string;
+  user_name: string;
+  title: string;
+  author: string;
+  note: string | null;
+  status: "pending" | "seen" | "fulfilled" | "rejected";
+  created_at: string;
+  updated_at: string;
+}
+
+function mapSupabaseRequest(r: SupabaseRequestRow): BookRequest {
+  return {
+    id: r.id,
+    userId: r.user_id,
+    userEmail: r.user_email,
+    userName: r.user_name,
+    title: r.title,
+    author: r.author,
+    note: r.note ?? undefined,
+    status: r.status,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  };
 }
 
 export async function readRequests(): Promise<BookRequest[]> {
@@ -30,6 +59,18 @@ async function writeRequests(reqs: BookRequest[]): Promise<void> {
 }
 
 export async function listBookRequests(): Promise<BookRequest[]> {
+  if (supabaseAdmin) {
+    const { data, error } = await supabaseAdmin
+      .from("book_requests")
+      .select("id, user_id, user_email, user_name, title, author, note, status, created_at, updated_at")
+      .order("created_at", { ascending: false });
+    if (error) {
+      console.error("[Supabase] listBookRequests error:", error.message);
+      throw new Error("Could not load book requests.");
+    }
+    return ((data ?? []) as SupabaseRequestRow[]).map(mapSupabaseRequest);
+  }
+
   const list = await readRequests();
   return list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 }
@@ -42,12 +83,73 @@ export async function createBookRequest(input: {
   author: string;
   note?: string;
 }): Promise<BookRequest> {
+  const normEmail = input.userEmail.toLowerCase().trim();
+  const normTitle = input.title.toLowerCase().trim();
+  const normAuthor = input.author.toLowerCase().trim();
+
+  if (supabaseAdmin) {
+    const oneDayAgoIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const { data: recentRows, error: fetchErr } = await supabaseAdmin
+      .from("book_requests")
+      .select("id, title, author, status, created_at")
+      .or(`user_id.eq.${input.userId},user_email.eq.${normEmail}`);
+
+    if (fetchErr) {
+      console.error("[Supabase] createBookRequest lookup error:", fetchErr.message);
+      throw new Error("Could not submit book request.");
+    }
+
+    const rows = (recentRows ?? []) as Array<{
+      id: string;
+      title: string;
+      author: string;
+      status: string;
+      created_at: string;
+    }>;
+
+    if (rows.filter((r) => r.created_at > oneDayAgoIso).length >= 5) {
+      throw new Error("You have reached the maximum of 5 book requests per day.");
+    }
+
+    if (
+      rows.some(
+        (r) =>
+          r.title.toLowerCase().trim() === normTitle &&
+          r.author.toLowerCase().trim() === normAuthor &&
+          r.status === "pending"
+      )
+    ) {
+      throw new Error("You already have a pending request for this title and author.");
+    }
+
+    const now = new Date().toISOString();
+    const { data, error } = await supabaseAdmin
+      .from("book_requests")
+      .insert({
+        id: `req-${randomUUID()}`,
+        user_id: input.userId,
+        user_email: normEmail,
+        user_name: input.userName,
+        title: input.title.trim(),
+        author: input.author.trim(),
+        note: input.note?.trim() || null,
+        status: "pending",
+        created_at: now,
+        updated_at: now,
+      })
+      .select("id, user_id, user_email, user_name, title, author, note, status, created_at, updated_at")
+      .single();
+
+    if (error || !data) {
+      console.error("[Supabase] createBookRequest insert error:", error?.message);
+      throw new Error("Could not submit book request.");
+    }
+    return mapSupabaseRequest(data as SupabaseRequestRow);
+  }
+
   return serialize(async () => {
     const list = await readRequests();
     const oneDayAgo = Date.now() - 24 * 60 * 60 * 1000;
-    const normEmail = input.userEmail.toLowerCase().trim();
-    const normTitle = input.title.toLowerCase().trim();
-    const normAuthor = input.author.toLowerCase().trim();
 
     const userRecent = list.filter(
       (r) =>
@@ -92,6 +194,17 @@ export async function updateRequestStatus(
   id: string,
   status: "pending" | "seen" | "fulfilled" | "rejected"
 ): Promise<BookRequest> {
+  if (supabaseAdmin) {
+    const { data, error } = await supabaseAdmin
+      .from("book_requests")
+      .update({ status, updated_at: new Date().toISOString() })
+      .eq("id", id)
+      .select("id, user_id, user_email, user_name, title, author, note, status, created_at, updated_at")
+      .maybeSingle();
+    if (error || !data) throw new Error("Request not found.");
+    return mapSupabaseRequest(data as SupabaseRequestRow);
+  }
+
   return serialize(async () => {
     const list = await readRequests();
     const idx = list.findIndex((r) => r.id === id);
@@ -109,6 +222,25 @@ export async function updateRequestStatus(
 }
 
 export async function clearAllRequests(onlyResolved: boolean = false): Promise<number> {
+  if (supabaseAdmin) {
+    if (onlyResolved) {
+      const { data, error } = await supabaseAdmin
+        .from("book_requests")
+        .delete()
+        .in("status", ["fulfilled", "rejected"])
+        .select("id");
+      if (error) throw new Error("Could not clear requests.");
+      return (data ?? []).length;
+    }
+    const { data, error } = await supabaseAdmin
+      .from("book_requests")
+      .delete()
+      .neq("id", "")
+      .select("id");
+    if (error) throw new Error("Could not clear requests.");
+    return (data ?? []).length;
+  }
+
   return serialize(async () => {
     const list = await readRequests();
     if (onlyResolved) {
@@ -122,7 +254,20 @@ export async function clearAllRequests(onlyResolved: boolean = false): Promise<n
 }
 
 export async function listUserRequests(userIdOrEmail: string): Promise<BookRequest[]> {
-  const list = await readRequests();
   const norm = userIdOrEmail.toLowerCase().trim();
+  if (supabaseAdmin) {
+    const { data, error } = await supabaseAdmin
+      .from("book_requests")
+      .select("id, user_id, user_email, user_name, title, author, note, status, created_at, updated_at")
+      .or(`user_id.eq.${userIdOrEmail},user_email.eq.${norm}`)
+      .order("created_at", { ascending: false });
+    if (error) {
+      console.error("[Supabase] listUserRequests error:", error.message);
+      return [];
+    }
+    return ((data ?? []) as SupabaseRequestRow[]).map(mapSupabaseRequest);
+  }
+
+  const list = await readRequests();
   return list.filter((r) => r.userId === userIdOrEmail || r.userEmail.toLowerCase() === norm);
 }
