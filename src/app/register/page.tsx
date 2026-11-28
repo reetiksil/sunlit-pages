@@ -59,10 +59,16 @@ export default function RegisterPage() {
     setServerError(null);
     try {
       await verifyRegistrationOtp(registeredEmail, otpCode);
-      setOtpSuccess("Email verified successfully! Taking you to your bookshelf…");
       await refresh();
+      const verifiedUser = useAuthStore.getState().user;
+      const targetPath = verifiedUser?.role === "admin" ? "/admin" : "/bookshelf";
+      setOtpSuccess(
+        verifiedUser?.role === "admin"
+          ? "Email verified successfully! Taking you to Curator Studio…"
+          : "Email verified successfully! Taking you to your bookshelf…"
+      );
       setTimeout(() => {
-        router.push("/bookshelf");
+        router.push(targetPath);
         router.refresh();
       }, 1500);
     } catch (err) {

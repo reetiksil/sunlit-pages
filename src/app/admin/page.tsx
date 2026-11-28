@@ -37,6 +37,7 @@ import {
   Layers,
   MessageSquare,
   AlertTriangle,
+  RefreshCw,
 } from "lucide-react";
 import { useAuthStore } from "@/stores/useAuthStore";
 import Link from "next/link";
@@ -1036,18 +1037,41 @@ export default function AdminDashboardPage() {
       {/* Users Tab with Profile View, Ban, and Delete */}
       {tab === "users" && (
         <div className="card p-6 border border-border space-y-4">
-          <div className="flex items-center justify-between border-b border-border/60 pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-3">
             <div>
               <h2 className="font-serif text-xl font-bold">Registered Community Members ({users.length})</h2>
               <p className="text-xs text-text-muted">Manage readers, inspect activity profiles, and handle moderation.</p>
             </div>
+            <button
+              type="button"
+              onClick={() => refetchUsers()}
+              disabled={isFetchingUsers}
+              className="btn btn-ghost btn-sm text-xs inline-flex items-center gap-1.5"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isFetchingUsers ? "animate-spin" : ""}`} />
+              {isFetchingUsers ? "Refreshing…" : "Refresh"}
+            </button>
           </div>
           <div className="divide-y divide-border/60">
             {users.map((u) => (
               <div key={u.id} className="flex flex-wrap items-center justify-between py-3.5 text-sm gap-3">
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <p className="font-semibold text-text">{u.name}</p>
+                    {u.isVerified ? (
+                      <span className="rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                        Verified
+                      </span>
+                    ) : (
+                      <span className="rounded-full bg-surface-soft border border-border px-2 py-0.5 text-[10px] font-medium text-text-muted">
+                        Unverified
+                      </span>
+                    )}
+                    {(u.warnings ?? 0) > 0 && (
+                      <span className="rounded-full bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-300">
+                        Warnings: {u.warnings}/3
+                      </span>
+                    )}
                     {u.isBanned && (
                       <span className="rounded-full bg-danger/20 border border-danger/40 px-2 py-0.5 text-[10px] font-bold text-danger">
                         Banned
