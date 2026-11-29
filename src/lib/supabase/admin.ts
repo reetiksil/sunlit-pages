@@ -5,7 +5,7 @@ const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
 
 /**
  * Server-only Supabase admin client with elevated privileges.
- * Used for backend route handlers, role synchronization, and database seeding.
+ * Forces `cache: "no-store"` on fetch so Next.js 14 never serves stale cached DB responses.
  */
 export const supabaseAdmin =
   supabaseUrl && serviceRoleKey
@@ -13,6 +13,9 @@ export const supabaseAdmin =
         auth: {
           autoRefreshToken: false,
           persistSession: false,
+        },
+        global: {
+          fetch: (url, options = {}) => fetch(url, { ...options, cache: "no-store" }),
         },
       })
     : null;
