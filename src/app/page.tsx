@@ -55,7 +55,8 @@ export default function HomePage() {
 
   const { progress, shelf, setShelfCategory } = useBookshelfStore();
 
-  const featuredBooks = books.filter((b) => b.featured).slice(0, 4);
+  const featuredCandidates = books.filter((b) => b.featured);
+  const featuredBooks = (featuredCandidates.length > 0 ? featuredCandidates : books).slice(0, 4);
   const [activeSlide, setActiveSlide] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
 
@@ -104,8 +105,13 @@ export default function HomePage() {
         onBlurCapture={() => setIsPaused(false)}
         className="relative overflow-hidden rounded-3xl border border-border bg-surface p-6 sm:p-10 shadow-calm"
       >
-        {isLoading || featuredBooks.length === 0 ? (
+        {isLoading ? (
           <div className="h-80 animate-pulse rounded-2xl bg-surface-soft" />
+        ) : featuredBooks.length === 0 ? (
+          <div className="py-12 text-center space-y-3">
+            <p className="font-serif text-xl font-semibold text-text">The sanctuary shelves are being prepared</p>
+            <p className="text-sm text-text-muted">Check back shortly or browse genres below.</p>
+          </div>
         ) : (
           <div className="grid grid-cols-1 items-center gap-8 md:grid-cols-12">
             <div className="mx-auto w-44 sm:w-56 md:col-span-4">

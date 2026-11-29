@@ -1,6 +1,6 @@
 import { json } from "@/lib/server/guard";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { ensureSupabaseCatalogSeeded } from "@/lib/server/catalog";
+import { ensureSupabaseCatalogSeeded, getLastSeedError } from "@/lib/server/catalog";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -17,6 +17,7 @@ export async function GET() {
 
   try {
     await ensureSupabaseCatalogSeeded();
+    const seedError = getLastSeedError();
     const [booksRes, usersRes, genresRes] = await Promise.all([
       supabaseAdmin.from("books").select("id", { count: "exact", head: true }),
       supabaseAdmin.from("users").select("id", { count: "exact", head: true }),
@@ -24,6 +25,7 @@ export async function GET() {
     ]);
 
     const errors = [
+      seedError ? `seed: ${seedError}` : null,
       booksRes.error ? `books: ${booksRes.error.message}` : null,
       usersRes.error ? `users: ${usersRes.error.message}` : null,
       genresRes.error ? `genres: ${genresRes.error.message}` : null,

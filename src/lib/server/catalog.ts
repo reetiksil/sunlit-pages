@@ -191,6 +191,11 @@ async function findSupabaseBook(bookIdOrSlug: string): Promise<Book | null> {
 
 let seedPromise: Promise<void> | null = null;
 let seededSuccessfully = false;
+let lastSeedError: string | null = null;
+
+export function getLastSeedError(): string | null {
+  return lastSeedError;
+}
 
 /**
  * Seeds the initial demo catalog (books, chapters, genres) into Supabase once
@@ -202,6 +207,7 @@ export async function ensureSupabaseCatalogSeeded(): Promise<void> {
 
   seedPromise = (async () => {
     try {
+      lastSeedError = null;
       const [booksRes, genresRes] = await Promise.all([
         supabaseAdmin.from("books").select("id", { count: "exact", head: true }),
         supabaseAdmin.from("genres").select("id", { count: "exact", head: true }),
@@ -275,7 +281,8 @@ export async function ensureSupabaseCatalogSeeded(): Promise<void> {
 
       seededSuccessfully = true;
     } catch (err) {
-      console.error("[Supabase] ensureSupabaseCatalogSeeded error:", err);
+      lastSeedError = err instanceof Error ? err.message : String(err);
+      console.error("[Supabase] ensureSupabaseCatalogSeeded error:", lastSeedError);
       seedPromise = null;
     }
   })();
