@@ -167,37 +167,55 @@ function mapSupabaseGenre(r: SupabaseGenreRow): Genre {
 async function findSupabaseBook(bookIdOrSlug: string): Promise<Book | null> {
   if (!supabaseAdmin) return null;
   await ensureSupabaseCatalogSeeded();
-  const { data, error } = await supabaseAdmin
+  const bySlug = await supabaseAdmin
     .from("books")
     .select(BOOK_COLS)
-    .or(`id.eq.${bookIdOrSlug},slug.eq.${bookIdOrSlug}`)
+    .eq("slug", bookIdOrSlug)
     .maybeSingle();
-  if (error) {
-    console.error("[Supabase] findSupabaseBook error:", error.message);
+  if (bySlug.error) {
+    console.error("[Supabase] findSupabaseBook(slug) error:", bySlug.error.message);
+  }
+  if (bySlug.data) return mapSupabaseBook(bySlug.data as SupabaseBookRow);
+
+  const byId = await supabaseAdmin
+    .from("books")
+    .select(BOOK_COLS)
+    .eq("id", bookIdOrSlug)
+    .maybeSingle();
+  if (byId.error) {
+    console.error("[Supabase] findSupabaseBook(id) error:", byId.error.message);
     return null;
   }
-  return data ? mapSupabaseBook(data as SupabaseBookRow) : null;
+  return byId.data ? mapSupabaseBook(byId.data as SupabaseBookRow) : null;
 }
 
 let seedPromise: Promise<void> | null = null;
+let seededSuccessfully = false;
 
 /**
  * Seeds the initial demo catalog (books, chapters, genres) into Supabase once
  * if the database tables are completely empty. Never overwrites existing rows.
  */
 export async function ensureSupabaseCatalogSeeded(): Promise<void> {
-  if (!supabaseAdmin) return;
+  if (!supabaseAdmin || seededSuccessfully) return;
   if (seedPromise) return seedPromise;
 
   seedPromise = (async () => {
     try {
-      const [{ count: bookCount }, { count: genreCount }] = await Promise.all([
+      const [booksRes, genresRes] = await Promise.all([
         supabaseAdmin.from("books").select("id", { count: "exact", head: true }),
         supabaseAdmin.from("genres").select("id", { count: "exact", head: true }),
       ]);
 
-      if ((genreCount ?? 0) === 0 && SEED_GENRES.length > 0) {
-        await supabaseAdmin.from("genres").upsert(
+      if (booksRes.error) {
+        throw new Error(`books check failed: ${booksRes.error.message}`);
+      }
+      if (genresRes.error) {
+        throw new Error(`genres check failed: ${genresRes.error.message}`);
+      }
+
+      if ((genresRes.count ?? 0) === 0 && SEED_GENRES.length > 0) {
+        const { error: gErr } = await supabaseAdmin.from("genres").upsert(
           SEED_GENRES.map((g) => ({
             id: g.id,
             slug: g.slug,
@@ -207,10 +225,11 @@ export async function ensureSupabaseCatalogSeeded(): Promise<void> {
           })),
           { onConflict: "id", ignoreDuplicates: true }
         );
+        if (gErr) throw new Error(`genres seed failed: ${gErr.message}`);
       }
 
-      if ((bookCount ?? 0) === 0 && SEED_BOOKS.length > 0) {
-        await supabaseAdmin.from("books").upsert(
+      if ((booksRes.count ?? 0) === 0 && SEED_BOOKS.length > 0) {
+        const { error: bErr } = await supabaseAdmin.from("books").upsert(
           SEED_BOOKS.map((b) => ({
             id: b.id,
             slug: b.slug,
@@ -233,10 +252,11 @@ export async function ensureSupabaseCatalogSeeded(): Promise<void> {
           })),
           { onConflict: "id", ignoreDuplicates: true }
         );
+        if (bErr) throw new Error(`books seed failed: ${bErr.message}`);
 
         const allSeedChapters = Object.values(SEED_CHAPTERS).flat();
         if (allSeedChapters.length > 0) {
-          await supabaseAdmin.from("chapters").upsert(
+          const { error: cErr } = await supabaseAdmin.from("chapters").upsert(
             allSeedChapters.map((c) => ({
               id: c.id,
               book_id: c.bookId,
@@ -249,8 +269,11 @@ export async function ensureSupabaseCatalogSeeded(): Promise<void> {
             })),
             { onConflict: "id", ignoreDuplicates: true }
           );
+          if (cErr) throw new Error(`chapters seed failed: ${cErr.message}`);
         }
       }
+
+      seededSuccessfully = true;
     } catch (err) {
       console.error("[Supabase] ensureSupabaseCatalogSeeded error:", err);
       seedPromise = null;

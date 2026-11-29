@@ -5,6 +5,28 @@
 -- All server queries use SUPABASE_SERVICE_ROLE_KEY, which bypasses RLS safely.
 -- ============================================================================
 
+-- 0. Upgrade any legacy empty tables whose `id` column was created as uuid/bigint instead of text
+DO $$
+DECLARE
+  tbl TEXT;
+  col_type TEXT;
+  row_cnt BIGINT;
+BEGIN
+  FOREACH tbl IN ARRAY ARRAY['books', 'chapters', 'book_requests', 'otp_tokens']
+  LOOP
+    SELECT data_type INTO col_type
+    FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = tbl AND column_name = 'id';
+
+    IF col_type IS NOT NULL AND col_type <> 'text' THEN
+      EXECUTE format('SELECT count(*) FROM public.%I', tbl) INTO row_cnt;
+      IF row_cnt = 0 THEN
+        EXECUTE format('DROP TABLE public.%I CASCADE', tbl);
+      END IF;
+    END IF;
+  END LOOP;
+END $$;
+
 -- 1. Users & Authentication
 CREATE TABLE IF NOT EXISTS public.users (
   id TEXT PRIMARY KEY,
