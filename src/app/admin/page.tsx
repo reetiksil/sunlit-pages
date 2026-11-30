@@ -1329,16 +1329,19 @@ export default function AdminDashboardPage() {
             <div className="grid grid-cols-2 gap-3">
               <div className="field">
                 <label className="label">Priority</label>
-                <select
+                <CustomSelect
+                  ariaLabel="Announcement priority"
+                  variant="input"
+                  size="sm"
                   value={annPriority}
-                  onChange={(e) => setAnnPriority(e.target.value as AnnouncementPriority)}
-                  className="input text-xs"
-                >
-                  <option value="info">Info / General</option>
-                  <option value="important">Important</option>
-                  <option value="maintenance">Maintenance</option>
-                  <option value="feature">New Feature (Login Popup)</option>
-                </select>
+                  onChange={(val) => setAnnPriority(val as AnnouncementPriority)}
+                  options={[
+                    { value: "info", label: "Info / General" },
+                    { value: "important", label: "Important" },
+                    { value: "maintenance", label: "Maintenance" },
+                    { value: "feature", label: "New Feature (Login Popup)" },
+                  ]}
+                />
               </div>
               <div className="field justify-end">
                 <label className="inline-flex items-center gap-2 text-xs font-semibold text-text cursor-pointer py-2.5">

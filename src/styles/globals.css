@@ -359,5 +359,10 @@ html[data-reader-theme] body {
 [data-reader-theme] :focus-visible { outline-color: var(--reader-text); }
 
 /* View Transitions API circular theme reveal */
+html.theme-vt-active *,
+html.theme-vt-active *::before,
+html.theme-vt-active *::after {
+  transition-duration: 0ms !important;
+}
 ::view-transition-old(root),
 ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }

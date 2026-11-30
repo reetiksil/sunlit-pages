@@ -17,6 +17,8 @@ interface CustomSelectProps {
   placeholder?: string;
   searchable?: boolean;
   searchPlaceholder?: string;
+  variant?: "default" | "input";
+  size?: "default" | "sm";
   className?: string;
   buttonClassName?: string;
   ariaLabel?: string;
@@ -29,6 +31,8 @@ export function CustomSelect({
   placeholder = "Select an option…",
   searchable = false,
   searchPlaceholder = "Type to search…",
+  variant = "default",
+  size = "default",
   className = "",
   buttonClassName = "",
   ariaLabel,
@@ -46,10 +50,20 @@ export function CustomSelect({
         setOpen(false);
       }
     };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setOpen(false);
+      }
+    };
     if (open) {
       document.addEventListener("mousedown", handleClickOutside);
+      document.addEventListener("keydown", handleKeyDown);
     }
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
   }, [open]);
 
   useEffect(() => {
@@ -68,6 +82,21 @@ export function CustomSelect({
       )
     : options;
 
+  const triggerBaseClass =
+    variant === "input"
+      ? `input flex w-full items-center justify-between gap-2 text-left font-medium ${
+          size === "sm" ? "!h-10 !text-xs" : ""
+        } ${
+          open
+            ? "!border-[var(--ring)] shadow-[0_0_0_3px_color-mix(in_srgb,var(--ring)_28%,transparent)]"
+            : ""
+        }`
+      : `flex w-full items-center justify-between gap-2 rounded-2xl border border-border bg-surface px-4 ${
+          size === "sm" ? "py-2 text-xs" : "py-2.5 text-sm"
+        } font-medium text-text shadow-sm transition-all hover:bg-surface-soft hover:border-primary/40 focus:outline-none focus:ring-2 focus:ring-primary/40`;
+
+  const optionTextClass = size === "sm" ? "text-xs" : "text-sm";
+
   return (
     <div className={`relative inline-block w-full text-left ${className}`} ref={containerRef}>
       <button
@@ -76,7 +105,7 @@ export function CustomSelect({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={ariaLabel}
-        className={`flex w-full items-center justify-between gap-2 rounded-2xl border border-border bg-surface px-4 py-2.5 text-sm font-medium text-text shadow-sm transition-all hover:bg-surface-soft hover:border-primary/40 focus:outline-none focus:ring-2 focus:ring-primary/40 ${buttonClassName}`}
+        className={`${triggerBaseClass} ${buttonClassName}`}
       >
         <span className="truncate">
           {selectedOption ? selectedOption.label : <span className="text-text-muted">{placeholder}</span>}
@@ -106,7 +135,7 @@ export function CustomSelect({
             </div>
           )}
 
-          <div role="listbox" className="space-y-0.5 pt-1">
+          <div role="listbox" className="space-y-0.5">
             {filteredOptions.length === 0 ? (
               <p className="px-3 py-3 text-center text-xs text-text-muted">No matches found</p>
             ) : (
@@ -122,7 +151,7 @@ export function CustomSelect({
                       onChange(opt.value);
                       setOpen(false);
                     }}
-                    className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-sm transition-colors ${
+                    className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left ${optionTextClass} transition-colors ${
                       isSelected
                         ? "bg-primary font-semibold text-primary-fg"
                         : "text-text hover:bg-surface-soft hover:text-primary"
@@ -136,7 +165,7 @@ export function CustomSelect({
                         </p>
                       )}
                     </div>
-                    {isSelected && <Check className="h-4 w-4 shrink-0" />}
+                    {isSelected && <Check className="h-3.5 w-3.5 shrink-0" />}
                   </button>
                 );
               })

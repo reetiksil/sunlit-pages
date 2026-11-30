@@ -8,6 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { siteConfig } from "@/config/site";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { getGithubRepoStars, reportAppIssue, sendContactMessage } from "@/services/api";
+import { CustomSelect } from "@/components/ui/CustomSelect";
 
 export function Footer() {
   const user = useAuthStore((s) => s.user);
@@ -396,17 +397,20 @@ export function Footer() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="field">
                     <label className="label">Issue Category</label>
-                    <select
+                    <CustomSelect
+                      ariaLabel="Issue Category"
+                      variant="input"
+                      size="sm"
                       value={issueCategory}
-                      onChange={(e) => setIssueCategory(e.target.value as typeof issueCategory)}
-                      className="input h-10 text-xs"
-                    >
-                      <option value="bug">Bug / Broken Behavior</option>
-                      <option value="ui">Visual / Layout Issue</option>
-                      <option value="performance">Slow / Performance</option>
-                      <option value="feature">Feature Suggestion</option>
-                      <option value="other">Other</option>
-                    </select>
+                      onChange={(val) => setIssueCategory(val as typeof issueCategory)}
+                      options={[
+                        { value: "bug", label: "Bug / Broken Behavior" },
+                        { value: "ui", label: "Visual / Layout Issue" },
+                        { value: "performance", label: "Slow / Performance" },
+                        { value: "feature", label: "Feature Suggestion" },
+                        { value: "other", label: "Other" },
+                      ]}
+                    />
                   </div>
                   <div className="field">
                     <label className="label">Your Email (optional)</label>

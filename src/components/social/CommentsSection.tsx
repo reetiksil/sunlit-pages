@@ -9,6 +9,7 @@ import { banUser, deleteComment, editComment, getComments, postComment, reportCo
 import { formatMentionHandle } from "@/lib/utils";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { ReactionButtons } from "@/components/social/ReactionButtons";
+import { CustomSelect } from "@/components/ui/CustomSelect";
 import type { Comment, CommentReportReason, CommentSortOption, CommentTargetType } from "@/types";
 
 const REPORT_REASONS: { value: CommentReportReason; label: string }[] = [
@@ -547,18 +548,15 @@ export function CommentsSection({
             Cancel
           </button>
         </div>
-        <select
+        <CustomSelect
+          ariaLabel="Report reason"
+          variant="input"
+          size="sm"
           value={reportReason}
-          onChange={(e) => setReportReason(e.target.value as CommentReportReason)}
-          aria-label="Report reason"
-          className="w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs text-text-main focus:outline-none focus:ring-2 focus:ring-primary/30"
-        >
-          {REPORT_REASONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
+          onChange={(val) => setReportReason(val as CommentReportReason)}
+          buttonClassName="!h-9 !rounded-xl !px-3"
+          options={REPORT_REASONS}
+        />
         <textarea
           rows={2}
           maxLength={500}
