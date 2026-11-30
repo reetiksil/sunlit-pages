@@ -78,7 +78,7 @@ function AdminAddGenreBox({
   return (
     <form
       onSubmit={handleSubmit}
-      className="rounded-2xl border border-primary/30 bg-surface-soft/70 p-4 space-y-3 shadow-xs animate-in fade-in slide-in-from-top-1"
+      className="menu-in rounded-2xl border border-primary/30 bg-surface-soft/70 p-4 space-y-3 shadow-xs"
     >
       <div className="flex items-center justify-between">
         <span className="text-xs font-bold uppercase tracking-wider text-text flex items-center gap-1.5">
@@ -669,7 +669,7 @@ function BrowseContent() {
             role="dialog"
             aria-modal="true"
             aria-label="Filter Books"
-            className="fixed inset-0 z-50 flex flex-col justify-end bg-black/50 sm:hidden backdrop-blur-xs"
+            className="modal-backdrop-in fixed inset-0 z-50 flex flex-col justify-end bg-black/50 sm:hidden backdrop-blur-sm"
             onClick={() => setMobileSheetOpen(false)}
           >
             <div

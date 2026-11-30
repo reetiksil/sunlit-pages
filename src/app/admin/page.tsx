@@ -1647,11 +1647,11 @@ export default function AdminDashboardPage() {
           <div
             role="dialog"
             aria-modal="true"
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+            className="modal-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
             onClick={() => setSelectedUserForProfile(null)}
           >
           <div
-            className="w-full max-w-2xl rounded-3xl border border-border bg-surface p-6 sm:p-8 space-y-6 shadow-2xl max-h-[90vh] overflow-y-auto"
+            className="modal-panel-in w-full max-w-2xl rounded-3xl border border-border bg-surface p-6 sm:p-8 space-y-6 shadow-2xl max-h-[90vh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Modal Header */}

@@ -6,24 +6,35 @@
   /* Day mode ("sunny morning") */
   :root {
     --bg: #FFF9EF;
+    --bg-rgb: 255 249 239;
     --surface: #FFFFFF;
+    --surface-rgb: 255 255 255;
     --surface-soft: #FDF1DC;
+    --surface-soft-rgb: 253 241 220;
     --primary: #F6B94C;
+    --primary-rgb: 246 185 76;
     --primary-fg: #3B2A0A; /* 7.1:1 on --primary */
     --accent-sky: #8EC9E8;
+    --accent-sky-rgb: 142 201 232;
     --accent-sky-fg: #163A4F;
     --accent-mint: #A8DCC3;
+    --accent-mint-rgb: 168 220 195;
     --accent-mint-fg: #143D2B;
     --accent-blush: #F7B7A3;
+    --accent-blush-rgb: 247 183 163;
     --accent-blush-fg: #4A1C10;
     --text: #182230;
+    --text-rgb: 24 34 48;
     --text-muted: #4B5563;
+    --text-muted-rgb: 75 85 99;
     --border: #F0E6D2;
+    --border-rgb: 240 230 210;
     --radius: 1rem;
 
     /* design-system additions */
     --ring: #8A5A00; /* focus ring, 5.6:1 on --bg */
     --danger: #A8201A; /* 6.4:1 on --bg */
+    --danger-rgb: 168 32 26;
     --ink-soft: rgba(47, 59, 74, 0.06);
     --grain-opacity: 0.35;
   }
@@ -31,22 +42,33 @@
   /* Night mode ("calm twilight") */
   .dark {
     --bg: #141B2D;
+    --bg-rgb: 20 27 45;
     --surface: #1D2742;
+    --surface-rgb: 29 39 66;
     --surface-soft: #243053;
+    --surface-soft-rgb: 36 48 83;
     --primary: #FFD28A;
+    --primary-rgb: 255 210 138;
     --primary-fg: #1B1405;
     --accent-sky: #7FB5E6;
+    --accent-sky-rgb: 127 181 230;
     --accent-sky-fg: #0D2238;
     --accent-mint: #8FD1B4;
+    --accent-mint-rgb: 143 209 180;
     --accent-mint-fg: #0D291E;
     --accent-blush: #E9A28E;
+    --accent-blush-rgb: 233 162 142;
     --accent-blush-fg: #2E1109;
     --text: #E8ECF5;
+    --text-rgb: 232 236 245;
     --text-muted: #9AA6BD;
+    --text-muted-rgb: 154 166 189;
     --border: #2C3859;
+    --border-rgb: 44 56 89;
 
     --ring: #FFD28A;
     --danger: #FFB4A9;
+    --danger-rgb: 255 180 169;
     --ink-soft: rgba(232, 236, 245, 0.06);
     --grain-opacity: 0.18;
   }
@@ -61,6 +83,8 @@
   }
 
   body {
+    background-color: var(--bg);
+    color: var(--text);
     font-feature-settings: "kern", "liga";
     text-rendering: optimizeLegibility;
     transition: background-color 450ms cubic-bezier(0.22, 1, 0.36, 1), color 450ms cubic-bezier(0.22, 1, 0.36, 1);

@@ -438,7 +438,7 @@ export default function ChapterReaderPage() {
       {chaptersOpen && showChrome && (
         <>
           <div
-            className="fixed inset-0 z-40 bg-black/40 backdrop-blur-xs transition-opacity"
+            className="fixed inset-0 z-40 bg-black/40 backdrop-blur-sm transition-opacity"
             onClick={() => setChaptersOpen(false)}
             aria-hidden="true"
           />

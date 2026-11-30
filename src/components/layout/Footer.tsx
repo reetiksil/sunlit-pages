@@ -110,7 +110,7 @@ export function Footer() {
   };
 
   return (
-    <footer className="site-footer mt-24 border-t border-border/80 bg-surface/40 backdrop-blur-xs">
+    <footer className="site-footer mt-24 border-t border-border/80 bg-surface/40 backdrop-blur-sm">
       <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 gap-10 md:grid-cols-12 md:gap-8">
           {/* Brand Column */}
@@ -248,7 +248,7 @@ export function Footer() {
             role="dialog"
             aria-modal="true"
             aria-label="Contact Developer"
-            className="modal-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+            className="modal-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
             onClick={() => setContactOpen(false)}
           >
             <div
@@ -366,7 +366,7 @@ export function Footer() {
             role="dialog"
             aria-modal="true"
             aria-label="Report an Issue"
-            className="modal-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+            className="modal-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
             onClick={() => setReportOpen(false)}
           >
             <div

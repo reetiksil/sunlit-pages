@@ -195,7 +195,7 @@ export function FeatureAnnouncementPopup() {
       role="dialog"
       aria-modal="true"
       aria-labelledby="feature-popup-title"
-      className="modal-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+      className="modal-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
       onClick={() => setActiveFeature(null)}
     >
       <div

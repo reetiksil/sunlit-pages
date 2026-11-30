@@ -89,7 +89,7 @@ export function CustomSelect({
       </button>
 
       {open && (
-        <div className="absolute left-0 right-0 top-full z-50 mt-1.5 max-h-72 overflow-y-auto rounded-2xl border border-border bg-surface p-1.5 text-text shadow-2xl backdrop-blur-md animate-in fade-in zoom-in-95">
+        <div className="menu-in absolute left-0 right-0 top-full z-50 mt-1.5 max-h-72 overflow-y-auto rounded-2xl border border-border bg-surface p-1.5 text-text shadow-2xl backdrop-blur-md">
           {searchable && (
             <div className="sticky top-0 z-10 border-b border-border/70 bg-surface px-2 pb-2 pt-1">
               <div className="relative">

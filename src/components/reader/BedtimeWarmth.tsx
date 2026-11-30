@@ -60,7 +60,7 @@ export function BedtimeWarmth() {
         </button>
 
         {isOpen && (
-          <div className="card fixed inset-x-4 top-16 sm:absolute sm:inset-x-auto sm:right-0 sm:top-11 z-50 sm:w-56 max-w-[calc(100vw-2rem)] p-4 border border-border shadow-2xl space-y-3 animate-in fade-in zoom-in-95 bg-surface text-text rounded-2xl">
+          <div className="menu-in-right card fixed inset-x-4 top-16 sm:absolute sm:inset-x-auto sm:right-0 sm:top-11 z-50 sm:w-56 max-w-[calc(100vw-2rem)] p-4 border border-border shadow-2xl space-y-3 bg-surface text-text rounded-2xl">
             <div className="flex items-center justify-between border-b border-border/60 pb-2">
               <span className="font-serif text-xs font-bold uppercase tracking-wider text-text flex items-center gap-1.5">
                 <Moon className="h-3.5 w-3.5 text-amber-500" /> Bedtime Candlelight

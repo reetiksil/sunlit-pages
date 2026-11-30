@@ -6,26 +6,27 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        bg: "var(--bg)",
-        surface: "var(--surface)",
-        "surface-soft": "var(--surface-soft)",
+        bg: "rgb(var(--bg-rgb) / <alpha-value>)",
+        surface: "rgb(var(--surface-rgb) / <alpha-value>)",
+        "surface-soft": "rgb(var(--surface-soft-rgb) / <alpha-value>)",
         primary: {
-          DEFAULT: "var(--primary)",
+          DEFAULT: "rgb(var(--primary-rgb) / <alpha-value>)",
           fg: "var(--primary-fg)",
         },
         accent: {
-          sky: "var(--accent-sky)",
+          sky: "rgb(var(--accent-sky-rgb) / <alpha-value>)",
           "sky-fg": "var(--accent-sky-fg)",
-          mint: "var(--accent-mint)",
+          mint: "rgb(var(--accent-mint-rgb) / <alpha-value>)",
           "mint-fg": "var(--accent-mint-fg)",
-          blush: "var(--accent-blush)",
+          blush: "rgb(var(--accent-blush-rgb) / <alpha-value>)",
           "blush-fg": "var(--accent-blush-fg)",
         },
         text: {
-          DEFAULT: "var(--text)",
-          muted: "var(--text-muted)",
+          DEFAULT: "rgb(var(--text-rgb) / <alpha-value>)",
+          muted: "rgb(var(--text-muted-rgb) / <alpha-value>)",
         },
-        border: "var(--border)",
+        border: "rgb(var(--border-rgb) / <alpha-value>)",
+        danger: "rgb(var(--danger-rgb) / <alpha-value>)",
       },
       fontFamily: {
         serif: ["var(--font-fraunces)", "Georgia", "serif"],

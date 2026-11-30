@@ -180,8 +180,8 @@ export default function LoginPage() {
 
       {/* Forgot Password OTP Modal */}
       {showForgot && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
-          <div className="card w-full max-w-md p-6 sm:p-8 space-y-5 border border-primary/30 animate-in fade-in zoom-in-95">
+        <div className="modal-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
+          <div className="modal-panel-in card w-full max-w-md p-6 sm:p-8 space-y-5 border border-primary/30">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <KeyRound className="h-5 w-5 text-primary" />
