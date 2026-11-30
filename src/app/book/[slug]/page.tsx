@@ -56,7 +56,13 @@ export default function BookDetailPage() {
       const sp = new URLSearchParams(window.location.search);
       const tabParam = sp.get("tab");
       const commentParam = sp.get("comment");
-      if (tabParam === "comments" || commentParam || window.location.hash.startsWith("#comment-")) {
+      if (
+        tabParam === "comments" ||
+        commentParam ||
+        sp.has("findText") ||
+        window.location.hash.startsWith("#comment-") ||
+        window.location.hash === "#comments-section"
+      ) {
         setActiveTab("comments");
       } else if (tabParam === "reviews") {
         setActiveTab("reviews");

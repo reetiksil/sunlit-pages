@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useState, useEffect, useRef } from "react";
+import React, { Suspense, useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { MessageSquare, Send, Trash2, Edit3, Lock, Loader2, User as UserIcon, AlertTriangle, Ban, Reply, Flag } from "lucide-react";
@@ -19,30 +19,53 @@ const REPORT_REASONS: { value: CommentReportReason; label: string }[] = [
   { value: "other", label: "Other issue" },
 ];
 
-function readCommentTargetFromLocation(): string | undefined {
-  if (typeof window === "undefined") return undefined;
-  const sp = new URLSearchParams(window.location.search);
-  const fromQuery = sp.get("comment");
-  const hash = window.location.hash;
-  const fromHash = hash.startsWith("#comment-") ? hash.slice("#comment-".length) : null;
-  return (fromQuery || fromHash || "").trim() || undefined;
+interface DeepLinkTarget {
+  commentId?: string;
+  findUser?: string;
+  findText?: string;
+  scrollToSection: boolean;
 }
 
-function CommentsUrlSync({ onUrlChange }: { onUrlChange: (commentId: string | undefined) => void }) {
+function readDeepLinkFromLocation(): DeepLinkTarget {
+  if (typeof window === "undefined") {
+    return { scrollToSection: false };
+  }
+  const sp = new URLSearchParams(window.location.search);
+  const fromQuery = sp.get("comment")?.trim();
+  const hash = window.location.hash;
+  const fromHash = hash.startsWith("#comment-") ? hash.slice("#comment-".length).trim() : "";
+  const commentId = (fromQuery || fromHash || "").trim() || undefined;
+  const findUser = sp.get("findUser")?.trim() || undefined;
+  const findText = sp.get("findText")?.trim() || undefined;
+  const scrollToSection = hash === "#comments-section";
+  return { commentId, findUser, findText, scrollToSection };
+}
+
+function scrollElementIntoFocus(el: HTMLElement) {
+  const rect = el.getBoundingClientRect();
+  const headerOffset = 104;
+  const desiredTop =
+    window.scrollY +
+    rect.top -
+    Math.max(headerOffset, (window.innerHeight - Math.min(rect.height, window.innerHeight * 0.55)) / 2);
+  window.scrollTo({ top: Math.max(0, desiredTop), behavior: "smooth" });
+}
+
+function CommentsUrlSync({ onUrlChange }: { onUrlChange: (target: DeepLinkTarget) => void }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const commentParam = searchParams.get("comment")?.trim() || "";
+  const searchKey = searchParams.toString();
   const prevKeyRef = useRef<string | null>(null);
   const callbackRef = useRef(onUrlChange);
   callbackRef.current = onUrlChange;
 
   useEffect(() => {
-    const nextKey = `${pathname}?${searchParams.toString()}`;
+    const nextKey = `${pathname}?${searchKey}`;
     if (prevKeyRef.current !== null && prevKeyRef.current !== nextKey) {
-      callbackRef.current(commentParam || readCommentTargetFromLocation());
+      callbackRef.current(readDeepLinkFromLocation());
     }
     prevKeyRef.current = nextKey;
-  }, [pathname, searchParams, commentParam]);
+  }, [pathname, searchKey]);
 
   return null;
 }
@@ -75,21 +98,24 @@ export function CommentsSection({
   const [extraComments, setExtraComments] = useState<Comment[]>([]);
   const [loadingMore, setLoadingMore] = useState(false);
   const [sort, setSort] = useState<CommentSortOption>("newest");
-  const [highlightTargetId, setHighlightTargetId] = useState<string | undefined>(() => readCommentTargetFromLocation());
+  const [deepLink, setDeepLink] = useState<DeepLinkTarget>(() => readDeepLinkFromLocation());
   const [activeHighlightId, setActiveHighlightId] = useState<string | null>(null);
   const [reportingCommentId, setReportingCommentId] = useState<string | null>(null);
   const [reportReason, setReportReason] = useState<CommentReportReason>("spam");
   const [reportDetails, setReportDetails] = useState("");
-  const scrolledForRef = useRef<string | null>(null);
+  const scrolledForKeyRef = useRef<string | null>(null);
+  const sectionRef = useRef<HTMLElement | null>(null);
 
-  // Detect notification deep-link (?comment=<id> or #comment-<id>)
+  const highlightTargetId = deepLink.commentId;
+
+  // Detect notification deep-link (?comment=<id>, #comment-<id>, legacy ?findText=, or #comments-section)
   useEffect(() => {
     if (typeof window === "undefined") return;
     const detectOnEvent = () => {
-      scrolledForRef.current = null;
-      setHighlightTargetId(readCommentTargetFromLocation());
+      scrolledForKeyRef.current = null;
+      setDeepLink(readDeepLinkFromLocation());
     };
-    setHighlightTargetId(readCommentTargetFromLocation());
+    setDeepLink(readDeepLinkFromLocation());
     window.addEventListener("hashchange", detectOnEvent);
     window.addEventListener("popstate", detectOnEvent);
     return () => {
@@ -266,7 +292,10 @@ export function CommentsSection({
     editMutation.mutate({ commentId, text: trimmed });
   };
 
-  const combinedComments = [...(data?.comments ?? []), ...extraComments];
+  const combinedComments = useMemo(
+    () => [...(data?.comments ?? []), ...extraComments],
+    [data?.comments, extraComments]
+  );
   const topLevelIds = new Set(combinedComments.filter((c) => !c.parentId).map((c) => c.id));
   const repliesByParent = new Map<string, Comment[]>();
   const topLevelComments: Comment[] = [];
@@ -317,26 +346,93 @@ export function CommentsSection({
   const canLoadMore = loadedTopCount < totalCount;
 
   useEffect(() => {
-    if (!highlightTargetId || isLoading) return;
-    if (scrolledForRef.current === highlightTargetId) return;
-    let clearTimer: ReturnType<typeof setTimeout> | undefined;
-    const scrollTimer = setTimeout(() => {
-      const el = document.getElementById(`comment-${highlightTargetId}`);
-      if (!el) return;
-      scrolledForRef.current = highlightTargetId;
-      requestAnimationFrame(() => {
-        el.scrollIntoView({ behavior: "smooth", block: "center" });
-      });
-      setActiveHighlightId(highlightTargetId);
-      clearTimer = setTimeout(() => {
-        setActiveHighlightId((prev) => (prev === highlightTargetId ? null : prev));
-      }, 5500);
-    }, 160);
-    return () => {
-      clearTimeout(scrollTimer);
-      if (clearTimer) clearTimeout(clearTimer);
+    if (isLoading) return;
+    const hasHint = Boolean(deepLink.commentId || deepLink.findText || deepLink.findUser || deepLink.scrollToSection);
+    if (!hasHint) return;
+
+    const scrollKey = JSON.stringify(deepLink);
+    if (scrolledForKeyRef.current === scrollKey) return;
+
+    let resolvedCommentId = deepLink.commentId;
+    if (!resolvedCommentId && (deepLink.findText || deepLink.findUser) && combinedComments.length > 0) {
+      const needleText = (deepLink.findText ?? "").toLowerCase();
+      const needleUser = (deepLink.findUser ?? "").toLowerCase();
+      const match =
+        (needleUser && needleText
+          ? combinedComments.find(
+              (c) =>
+                c.userName.toLowerCase() === needleUser &&
+                c.content.toLowerCase().startsWith(needleText)
+            )
+          : undefined) ||
+        (needleUser && needleText
+          ? combinedComments.find(
+              (c) =>
+                c.userName.toLowerCase() === needleUser &&
+                c.content.toLowerCase().includes(needleText)
+            )
+          : undefined) ||
+        (needleText
+          ? combinedComments.find((c) => c.content.toLowerCase().includes(needleText))
+          : undefined) ||
+        (needleUser
+          ? combinedComments.find((c) => c.userName.toLowerCase() === needleUser)
+          : undefined);
+      if (match) resolvedCommentId = match.id;
+    }
+
+    let cancelled = false;
+    const timers: Array<ReturnType<typeof setTimeout>> = [];
+    const onUserScrollIntent = () => {
+      cancelled = true;
     };
-  }, [highlightTargetId, isLoading, combinedComments.length]);
+    window.addEventListener("wheel", onUserScrollIntent, { passive: true, once: true });
+    window.addEventListener("touchstart", onUserScrollIntent, { passive: true, once: true });
+
+    const attemptScroll = (allowHighlight: boolean) => {
+      if (cancelled) return false;
+      const targetEl = resolvedCommentId
+        ? document.getElementById(`comment-${resolvedCommentId}`)
+        : deepLink.scrollToSection || deepLink.findText || deepLink.findUser
+        ? sectionRef.current
+        : null;
+
+      if (!targetEl) return false;
+
+      scrolledForKeyRef.current = scrollKey;
+      const rect = targetEl.getBoundingClientRect();
+      const isComfortablyVisible = rect.top >= 72 && rect.top <= window.innerHeight * 0.72;
+      if (!isComfortablyVisible) {
+        scrollElementIntoFocus(targetEl);
+      }
+
+      if (allowHighlight && resolvedCommentId) {
+        setActiveHighlightId(resolvedCommentId);
+      }
+      return true;
+    };
+
+    // Immediate + follow-up passes handle slow reader/font layout shifts cleanly
+    [60, 260, 620].forEach((delay, idx) => {
+      timers.push(
+        setTimeout(() => {
+          attemptScroll(idx === 0);
+        }, delay)
+      );
+    });
+
+    return () => {
+      window.removeEventListener("wheel", onUserScrollIntent);
+      window.removeEventListener("touchstart", onUserScrollIntent);
+      timers.forEach((t) => clearTimeout(t));
+    };
+  }, [deepLink, isLoading, combinedComments]);
+
+  useEffect(() => {
+    if (!activeHighlightId) return;
+    const t = setTimeout(() => setActiveHighlightId(null), 7000);
+    return () => clearTimeout(t);
+  }, [activeHighlightId]);
 
   const isReader = variant === "reader";
   const boxStyle = isReader
@@ -351,9 +447,9 @@ export function CommentsSection({
     if (!highlighted) return baseStyle;
     return {
       ...baseStyle,
-      ...(isReader ? { backgroundColor: "rgba(217, 119, 6, 0.14)" } : {}),
-      borderColor: "#d97706",
-      boxShadow: "0 0 0 3px rgba(217, 119, 6, 0.24)",
+      backgroundColor: "rgba(245, 158, 11, 0.16)",
+      borderColor: "#f59e0b",
+      boxShadow: "0 0 0 3px rgba(245, 158, 11, 0.35)",
     };
   };
 
@@ -423,6 +519,7 @@ export function CommentsSection({
 
   return (
     <section
+      ref={sectionRef}
       id="comments-section"
       aria-label={heading || "Comments"}
       onClick={isReader ? (e) => e.stopPropagation() : undefined}
@@ -431,9 +528,9 @@ export function CommentsSection({
     >
       <Suspense fallback={null}>
         <CommentsUrlSync
-          onUrlChange={(nextId) => {
-            scrolledForRef.current = null;
-            setHighlightTargetId(nextId);
+          onUrlChange={(nextTarget) => {
+            scrolledForKeyRef.current = null;
+            setDeepLink(nextTarget);
           }}
         />
       </Suspense>
@@ -521,7 +618,7 @@ export function CommentsSection({
               onChange={(e) => setContent(e.target.value)}
               placeholder={
                 targetType === "chapter"
-                  ? "Share your thoughts on this chapter (mention with @FirstLast, e.g. @ReetikSil)…"
+                  ? "Share your thoughts on this chapter (mention with @FirstLast, e.g. @JohnDoe)…"
                   : targetType === "announcement"
                   ? "Reply to this announcement (mention with @FirstLast, e.g. @ReetikSil)…"
                   : "Share a comment about this book (mention with @FirstLast, e.g. @ReetikSil)…"
@@ -649,11 +746,16 @@ export function CommentsSection({
                       </span>
                     )}
                     <div className="min-w-0">
-                      <p className="text-xs font-semibold truncate">
-                        {c.userName}{" "}
-                        <span className="font-normal text-[11px] opacity-65">
+                      <p className="text-xs font-semibold truncate flex items-center gap-2">
+                        <span className="truncate">{c.userName}</span>{" "}
+                        <span className="font-normal text-[11px] opacity-65 shrink-0">
                           @{formatMentionHandle(c.userName)}
                         </span>
+                        {activeHighlightId === c.id && (
+                          <span className="rounded-full bg-amber-500/25 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300 shrink-0">
+                            Highlighted
+                          </span>
+                        )}
                       </p>
                       <p className="text-[11px] opacity-65">
                         {new Date(c.createdAt).toLocaleDateString(undefined, {
@@ -894,6 +996,11 @@ export function CommentsSection({
                               <span className="font-normal text-[11px] opacity-65 shrink-0">
                                 @{formatMentionHandle(r.userName)}
                               </span>
+                              {activeHighlightId === r.id && (
+                                <span className="rounded-full bg-amber-500/25 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300 shrink-0">
+                                  Highlighted
+                                </span>
+                              )}
                             </span>
                             <div className="flex items-center gap-1.5">
                               <span className="text-[11px] opacity-65">

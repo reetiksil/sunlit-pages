@@ -222,7 +222,7 @@ export function Header() {
           </span>
         </Link>
 
-        <nav aria-label="Main" className="hidden items-center gap-1 lg:flex whitespace-nowrap shrink-0">
+        <nav aria-label="Main" className="hidden items-center gap-3.5 xl:gap-5 lg:flex whitespace-nowrap shrink-0">
           {isAdmin ? (
             <>
               <Link href="/" className="nav-link" aria-current={pathname === "/" ? "page" : undefined}>Home</Link>

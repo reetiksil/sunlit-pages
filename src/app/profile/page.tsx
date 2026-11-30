@@ -871,14 +871,25 @@ function ProfileContent() {
           ) : (
             <div className="space-y-2.5">
               {notifData.notifications.map((n) => {
-                const resolvedHref =
+                let resolvedHref = n.href;
+                if (
                   n.href &&
                   (n.type === "reply" || n.type === "mention") &&
                   !n.href.includes("#comment-")
-                    ? n.href.includes("/chapter/") || n.href.includes("/announcements")
-                      ? `${n.href}#comments-section`
-                      : `${n.href}${n.href.includes("?") ? "&" : "?"}tab=comments#comments-section`
-                    : n.href;
+                ) {
+                  const snippetMatch = n.message.match(/:\s*"([\s\S]+?)"\s*$/);
+                  const findParams = new URLSearchParams();
+                  if (n.actorName) findParams.set("findUser", n.actorName);
+                  if (snippetMatch?.[1]) findParams.set("findText", snippetMatch[1]);
+                  const qs = findParams.toString();
+
+                  if (n.href.includes("/chapter/") || n.href.includes("/announcements")) {
+                    resolvedHref = `${n.href}${qs ? `${n.href.includes("?") ? "&" : "?"}${qs}` : ""}#comments-section`;
+                  } else {
+                    const tabPrefix = `${n.href}${n.href.includes("?") ? "&" : "?"}tab=comments`;
+                    resolvedHref = `${tabPrefix}${qs ? `&${qs}` : ""}#comments-section`;
+                  }
+                }
                 return (
                 <div
                   key={n.id}
@@ -916,7 +927,8 @@ function ProfileContent() {
                     <Link
                       href={resolvedHref}
                       scroll={false}
-                      onClick={() => {
+                      onClick={(e) => {
+                        e.stopPropagation();
                         if (!n.read) markReadMutation.mutate(n.id);
                       }}
                       className="inline-block text-xs font-semibold text-primary hover:underline pt-0.5"

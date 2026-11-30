@@ -151,17 +151,25 @@ export default function ChapterReaderPage() {
   }, []);
 
   useEffect(() => {
+    const sp = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
     const hasCommentDeepLink =
       typeof window !== "undefined" &&
-      (new URLSearchParams(window.location.search).has("comment") ||
-        window.location.hash.startsWith("#comment-") ||
-        window.location.hash === "#comments-section");
-    if (!hasCommentDeepLink) {
+      Boolean(
+        sp?.has("comment") ||
+          sp?.has("findText") ||
+          window.location.hash.startsWith("#comment-") ||
+          window.location.hash === "#comments-section"
+      );
+    if (hasCommentDeepLink) {
+      if (readerMode) {
+        updateSettings({ readerMode: false });
+      }
+    } else {
       window.scrollTo({ top: 0 });
     }
     setScrollProgress(0);
     scrollRef.current = 0;
-  }, [chapterNumber]);
+  }, [chapterNumber, readerMode, updateSettings]);
 
   // Persist progress (debounced so scrolling doesn't hammer storage)
   useEffect(() => {
