@@ -1,5 +1,5 @@
 import { json, sameOriginOrReject, getCurrentUser } from "@/lib/server/guard";
-import { createBookRequest, readRequests } from "@/lib/server/requests";
+import { createBookRequest, listUserRequests } from "@/lib/server/requests";
 import { clientIp, rateLimit } from "@/lib/server/rateLimit";
 import { verifyOtpCode } from "@/lib/server/otp";
 import { markUserVerified } from "@/lib/server/users";
@@ -32,6 +32,9 @@ export async function POST(req: Request) {
 
   // 1. Authenticated User Flow
   if (user) {
+    if (user.isBanned) {
+      return json({ error: "Your account is not permitted to submit book requests." }, 403);
+    }
     // If the authenticated user is already verified (or an admin), proceed immediately
     const isAlreadyVerified = Boolean(user.isVerified || user.role === "admin");
 
@@ -128,7 +131,6 @@ export async function GET() {
   const user = await getCurrentUser();
   if (!user) return json({ error: "Authentication required." }, 401);
 
-  const all = await readRequests();
-  const userRequests = all.filter((r) => r.userId === user.id || r.userEmail === user.email);
+  const userRequests = await listUserRequests(user.id, user.email);
   return json(userRequests);
 }

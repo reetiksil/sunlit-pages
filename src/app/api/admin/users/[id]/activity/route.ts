@@ -25,7 +25,7 @@ export async function GET(
 
   const [reviews, requests, commentPage] = await Promise.all([
     listUserReviews(user.id),
-    listUserRequests(user.email),
+    listUserRequests(user.id, user.email),
     listUserComments(user.id, { limit, offset }),
   ]);
 

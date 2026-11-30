@@ -2,7 +2,7 @@ import { promises as fs } from "fs";
 import path from "path";
 import { randomUUID } from "crypto";
 import { dataDir } from "@/lib/server/users";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { postgrestQuote, supabaseAdmin } from "@/lib/supabase/admin";
 import type { BookRequest } from "@/types";
 
 const requestsFile = () => path.join(dataDir(), "requests.json");
@@ -92,7 +92,7 @@ export async function createBookRequest(input: {
     const { data: recentRows, error: fetchErr } = await supabaseAdmin
       .from("book_requests")
       .select("id, title, author, status, created_at")
-      .or(`user_id.eq.${input.userId},user_email.eq.${normEmail}`);
+      .or(`user_id.eq.${postgrestQuote(input.userId)},user_email.eq.${postgrestQuote(normEmail)}`);
 
     if (fetchErr) {
       console.error("[Supabase] createBookRequest lookup error:", fetchErr.message);
@@ -253,13 +253,15 @@ export async function clearAllRequests(onlyResolved: boolean = false): Promise<n
   });
 }
 
-export async function listUserRequests(userIdOrEmail: string): Promise<BookRequest[]> {
-  const norm = userIdOrEmail.toLowerCase().trim();
+export async function listUserRequests(userId: string, userEmail?: string): Promise<BookRequest[]> {
+  const cleanId = userId.trim();
+  const cleanEmail = (userEmail ?? cleanId).toLowerCase().trim();
   if (supabaseAdmin) {
+    const filter = `user_id.eq.${postgrestQuote(cleanId)},user_email.eq.${postgrestQuote(cleanEmail)}`;
     const { data, error } = await supabaseAdmin
       .from("book_requests")
       .select("id, user_id, user_email, user_name, title, author, note, status, created_at, updated_at")
-      .or(`user_id.eq.${userIdOrEmail},user_email.eq.${norm}`)
+      .or(filter)
       .order("created_at", { ascending: false });
     if (error) {
       console.error("[Supabase] listUserRequests error:", error.message);
@@ -269,5 +271,7 @@ export async function listUserRequests(userIdOrEmail: string): Promise<BookReque
   }
 
   const list = await readRequests();
-  return list.filter((r) => r.userId === userIdOrEmail || r.userEmail.toLowerCase() === norm);
+  return list
+    .filter((r) => r.userId === cleanId || r.userEmail.toLowerCase() === cleanEmail)
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 }

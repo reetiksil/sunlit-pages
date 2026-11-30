@@ -19,3 +19,8 @@ export const supabaseAdmin =
         },
       })
     : null;
+
+/** Quotes and escapes a literal value for PostgREST `.or(...)` / filter expressions. */
+export function postgrestQuote(value: string): string {
+  return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+}

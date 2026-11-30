@@ -599,6 +599,8 @@ export async function deleteUser(id: string): Promise<boolean> {
     const existing = await findUserById(id);
     if (!existing) return false;
     if (existing.role === "admin") throw new Error("Cannot delete an administrator account.");
+    await supabaseAdmin.from("notifications").delete().eq("user_id", id);
+    await supabaseAdmin.from("user_bookshelves").delete().eq("user_id", id);
     const { error } = await supabaseAdmin.from("users").delete().eq("id", id);
     if (error) throw new Error("Could not delete user.");
     return true;

@@ -59,6 +59,8 @@ export default function HomePage() {
   const featuredBooks = (featuredCandidates.length > 0 ? featuredCandidates : books).slice(0, 4);
   const [activeSlide, setActiveSlide] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
+  const currentSlide = featuredBooks.length > 0 ? activeSlide % featuredBooks.length : 0;
+  const activeBook = featuredBooks[currentSlide];
 
   useEffect(() => {
     if (isPaused || featuredBooks.length === 0) return;
@@ -107,7 +109,7 @@ export default function HomePage() {
       >
         {isLoading ? (
           <div className="h-80 animate-pulse rounded-2xl bg-surface-soft" />
-        ) : featuredBooks.length === 0 ? (
+        ) : !activeBook ? (
           <div className="py-12 text-center space-y-3">
             <p className="font-serif text-xl font-semibold text-text">The sanctuary shelves are being prepared</p>
             <p className="text-sm text-text-muted">Check back shortly or browse genres below.</p>
@@ -117,18 +119,18 @@ export default function HomePage() {
             <div className="mx-auto w-44 sm:w-56 md:col-span-4">
               <AnimatePresence mode="wait">
                 <motion.div
-                  key={featuredBooks[activeSlide].id}
+                  key={activeBook.id}
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -8 }}
                   transition={{ duration: 0.35 }}
                 >
-                  <Link href={`/book/${featuredBooks[activeSlide].slug}`} className="block group">
+                  <Link href={`/book/${activeBook.slug}`} className="block group">
                     <SvgCover
-                      title={featuredBooks[activeSlide].title}
-                      author={featuredBooks[activeSlide].author}
-                      styleConfig={featuredBooks[activeSlide].coverStyle}
-                      coverImageUrl={featuredBooks[activeSlide].coverImageUrl}
+                      title={activeBook.title}
+                      author={activeBook.author}
+                      styleConfig={activeBook.coverStyle}
+                      coverImageUrl={activeBook.coverImageUrl}
                     />
                   </Link>
                 </motion.div>
@@ -141,7 +143,7 @@ export default function HomePage() {
                   <Sparkles className="h-3.5 w-3.5 text-primary" />
                   Featured Sanctuary Pick
                 </span>
-                {featuredBooks[activeSlide].genres.map((g) => (
+                {activeBook.genres.map((g) => (
                   <span
                     key={g}
                     className="rounded-full bg-accent-sky/20 px-3 py-1 text-xs font-medium capitalize text-text"
@@ -153,28 +155,28 @@ export default function HomePage() {
 
               <h1 className="font-serif text-fluid-h1 font-semibold leading-tight text-text">
                 <Link
-                  href={`/book/${featuredBooks[activeSlide].slug}`}
+                  href={`/book/${activeBook.slug}`}
                   className="hover:text-primary transition-colors"
                 >
-                  {featuredBooks[activeSlide].title}
+                  {activeBook.title}
                 </Link>
               </h1>
 
               <p className="text-sm font-medium text-text-muted">
-                By {featuredBooks[activeSlide].author} · {featuredBooks[activeSlide].chapterCount}{" "}
+                By {activeBook.author} · {activeBook.chapterCount}{" "}
                 Chapters
               </p>
 
               <p className="max-w-2xl text-base leading-relaxed text-text-muted">
-                {featuredBooks[activeSlide].blurb}
+                {activeBook.blurb}
               </p>
 
               <div className="flex flex-wrap items-center justify-center gap-3 pt-2 md:justify-start">
                 <Link
                   href={
-                    featuredBooks[activeSlide].chapterCount > 0
-                      ? `/book/${featuredBooks[activeSlide].slug}/chapter/1`
-                      : `/book/${featuredBooks[activeSlide].slug}`
+                    activeBook.chapterCount > 0
+                      ? `/book/${activeBook.slug}/chapter/1`
+                      : `/book/${activeBook.slug}`
                   }
                   className="inline-flex h-12 items-center gap-2 rounded-full bg-primary px-6 text-sm font-semibold text-primary-fg shadow-sm hover:brightness-105 active:scale-[0.98]"
                 >
@@ -185,12 +187,12 @@ export default function HomePage() {
                 <button
                   type="button"
                   onClick={() => {
-                    const id = featuredBooks[activeSlide].id;
+                    const id = activeBook.id;
                     setShelfCategory(id, shelf[id] ? null : "plan-to-read");
                   }}
                   className="inline-flex h-12 items-center gap-2 rounded-full border border-border bg-surface-soft px-5 text-sm font-medium text-text hover:bg-primary/20"
                 >
-                  {shelf[featuredBooks[activeSlide].id] ? (
+                  {shelf[activeBook.id] ? (
                     <>
                       <Check className="h-4 w-4 text-emerald-600" />
                       On Bookshelf
@@ -224,11 +226,11 @@ export default function HomePage() {
                       key={b.id}
                       type="button"
                       role="tab"
-                      aria-selected={activeSlide === idx}
+                      aria-selected={currentSlide === idx}
                       aria-label={`Slide ${idx + 1}: ${b.title}`}
                       onClick={() => setActiveSlide(idx)}
                       className={`h-2.5 rounded-full transition-all ${
-                        activeSlide === idx ? "w-8 bg-primary" : "w-2.5 bg-border"
+                        currentSlide === idx ? "w-8 bg-primary" : "w-2.5 bg-border"
                       }`}
                     />
                   ))}

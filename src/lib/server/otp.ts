@@ -369,6 +369,15 @@ export async function sendOtpEmail(
   });
 }
 
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 /**
  * Send a general transactional notification email (e.g., book request fulfilled).
  */
@@ -381,7 +390,7 @@ export async function sendNotificationEmail(
     <div style="font-family: Georgia, serif; max-width: 520px; margin: 0 auto; padding: 28px; background-color: #FFF9EF; color: #182230; border: 1px solid #F0E6D2; border-radius: 18px;">
       <h2 style="font-size: 24px; color: #F6B94C; margin-top: 0;">Sunlit Pages</h2>
       <p style="font-size: 15px; line-height: 1.6;">Hello,</p>
-      <p style="font-size: 15px; line-height: 1.6;">${message}</p>
+      <p style="font-size: 15px; line-height: 1.6;">${escapeHtml(message)}</p>
       <p style="font-size: 13px; color: #5C6B7C; line-height: 1.5;">Warm regards,<br/>The Sunlit Pages Salon</p>
     </div>
   `;

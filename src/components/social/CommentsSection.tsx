@@ -72,6 +72,8 @@ export function CommentsSection({
           };
         }
       );
+      queryClient.invalidateQueries({ queryKey: ["user-profile"] });
+      queryClient.invalidateQueries({ queryKey: ["user-notifications"] });
     },
     onError: (err) => {
       setErrorMsg(err instanceof Error ? err.message : "Could not post comment.");
@@ -81,8 +83,9 @@ export function CommentsSection({
   const deleteMutation = useMutation({
     mutationFn: (commentId: string) => deleteComment(targetType, targetId, commentId),
     onSuccess: (_res, deletedId) => {
-      setExtraComments((prev) => prev.filter((c) => c.id !== deletedId));
+      setExtraComments((prev) => prev.filter((c) => c.id !== deletedId && c.parentId !== deletedId));
       queryClient.invalidateQueries({ queryKey: ["comments", targetType, targetId] });
+      queryClient.invalidateQueries({ queryKey: ["user-profile"] });
     },
     onError: (err) => {
       setErrorMsg(err instanceof Error ? err.message : "Could not delete comment.");
@@ -154,10 +157,11 @@ export function CommentsSection({
   };
 
   const combinedComments = [...(data?.comments ?? []), ...extraComments];
+  const topLevelIds = new Set(combinedComments.filter((c) => !c.parentId).map((c) => c.id));
   const repliesByParent = new Map<string, Comment[]>();
   const topLevelComments: Comment[] = [];
   for (const c of combinedComments) {
-    if (c.parentId) {
+    if (c.parentId && topLevelIds.has(c.parentId)) {
       const list = repliesByParent.get(c.parentId) ?? [];
       list.push(c);
       repliesByParent.set(c.parentId, list);
@@ -466,7 +470,7 @@ export function CommentsSection({
                 {/* Inline Reply Composer */}
                 {user && replyingTo?.id === c.id && (
                   <form
-                    onSubmit={(e) => handleReplySubmit(e, c.id)}
+                    onSubmit={(e) => handleReplySubmit(e, c.parentId || c.id)}
                     className="mt-2 pl-4 border-l-2 border-primary/40 space-y-2"
                   >
                     <textarea

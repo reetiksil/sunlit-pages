@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { useBookshelfStore } from "@/stores/useBookshelfStore";
 import type { User } from "@/types";
 
 type AuthStatus = "loading" | "authenticated" | "anonymous";
@@ -64,6 +65,7 @@ export const useAuthStore = create<AuthState>()((set) => ({
     try {
       await post("/api/auth/logout");
     } finally {
+      useBookshelfStore.getState().resetLocalShelf();
       set({ user: null, status: "anonymous" });
     }
   },

@@ -99,84 +99,80 @@ export async function POST(req: Request) {
   }
 
   try {
+    const requestedParent = parsed.data.parentId
+      ? await getCommentById(parsed.data.targetType, parsed.data.targetId, parsed.data.parentId)
+      : null;
+    const resolvedParentId = requestedParent ? requestedParent.parentId || requestedParent.id : null;
+
     const comment = await addComment({
       id: `cmt-${randomUUID()}`,
       targetType: parsed.data.targetType,
       targetId: parsed.data.targetId,
-      parentId: parsed.data.parentId ?? null,
+      parentId: resolvedParentId,
       userId: user.id,
       userName: user.name,
       content: parsed.data.content,
     });
 
-    // Dispatch reply & @mention notifications asynchronously
-    void (async () => {
-      try {
-        const notificationsToCreate: CreateNotificationInput[] = [];
-        const notifiedIds = new Set<string>([user.id]);
-        const targets = await resolveCommentTargets([
-          { targetType: parsed.data.targetType, targetId: parsed.data.targetId },
-        ]);
-        const targetMeta = targets[`${parsed.data.targetType}:${parsed.data.targetId}`];
-        const href = targetMeta?.href;
-        const whereLabel = targetMeta?.label ?? "a discussion";
+    // Await reply & @mention notifications before returning so serverless invocations complete delivery
+    try {
+      const notificationsToCreate: CreateNotificationInput[] = [];
+      const notifiedIds = new Set<string>([user.id]);
+      const targets = await resolveCommentTargets([
+        { targetType: parsed.data.targetType, targetId: parsed.data.targetId },
+      ]);
+      const targetMeta = targets[`${parsed.data.targetType}:${parsed.data.targetId}`];
+      const href = targetMeta?.href;
+      const whereLabel = targetMeta?.label ?? "a discussion";
 
-        if (parsed.data.parentId) {
-          const parent = await getCommentById(
-            parsed.data.targetType,
-            parsed.data.targetId,
-            parsed.data.parentId
-          );
-          if (parent && !notifiedIds.has(parent.userId)) {
-            notifiedIds.add(parent.userId);
+      if (requestedParent && !notifiedIds.has(requestedParent.userId)) {
+        notifiedIds.add(requestedParent.userId);
+        notificationsToCreate.push({
+          userId: requestedParent.userId,
+          type: "reply",
+          actorId: user.id,
+          actorName: user.name,
+          title: `${user.name} replied to your comment`,
+          message: `On ${whereLabel}: "${parsed.data.content.slice(0, 140)}"`,
+          href,
+        });
+      }
+
+      const mentionMatches = Array.from(parsed.data.content.matchAll(/@([a-zA-Z0-9._-]{2,40})/g)).map(
+        (m) => m[1].toLowerCase()
+      );
+      if (mentionMatches.length > 0) {
+        const allUsers = await listUsers();
+        for (const candidate of allUsers) {
+          if (notifiedIds.has(candidate.id)) continue;
+          const handle = candidate.name.replace(/\s+/g, "").toLowerCase();
+          const first = candidate.name.split(/\s+/)[0]?.toLowerCase() ?? "";
+          const emailPrefix = candidate.email.split("@")[0]?.toLowerCase() ?? "";
+          if (
+            mentionMatches.includes(handle) ||
+            mentionMatches.includes(first) ||
+            mentionMatches.includes(emailPrefix)
+          ) {
+            notifiedIds.add(candidate.id);
             notificationsToCreate.push({
-              userId: parent.userId,
-              type: "reply",
+              userId: candidate.id,
+              type: "mention",
               actorId: user.id,
               actorName: user.name,
-              title: `${user.name} replied to your comment`,
+              title: `${user.name} mentioned you in a comment`,
               message: `On ${whereLabel}: "${parsed.data.content.slice(0, 140)}"`,
               href,
             });
           }
         }
-
-        const mentionMatches = Array.from(parsed.data.content.matchAll(/@([a-zA-Z0-9._-]{2,40})/g)).map(
-          (m) => m[1].toLowerCase()
-        );
-        if (mentionMatches.length > 0) {
-          const allUsers = await listUsers();
-          for (const candidate of allUsers) {
-            if (notifiedIds.has(candidate.id)) continue;
-            const handle = candidate.name.replace(/\s+/g, "").toLowerCase();
-            const first = candidate.name.split(/\s+/)[0]?.toLowerCase() ?? "";
-            const emailPrefix = candidate.email.split("@")[0]?.toLowerCase() ?? "";
-            if (
-              mentionMatches.includes(handle) ||
-              mentionMatches.includes(first) ||
-              mentionMatches.includes(emailPrefix)
-            ) {
-              notifiedIds.add(candidate.id);
-              notificationsToCreate.push({
-                userId: candidate.id,
-                type: "mention",
-                actorId: user.id,
-                actorName: user.name,
-                title: `${user.name} mentioned you in a comment`,
-                message: `On ${whereLabel}: "${parsed.data.content.slice(0, 140)}"`,
-                href,
-              });
-            }
-          }
-        }
-
-        if (notificationsToCreate.length > 0) {
-          await createNotifications(notificationsToCreate);
-        }
-      } catch {
-        // Non-blocking notification failure should never fail comment posting
       }
-    })();
+
+      if (notificationsToCreate.length > 0) {
+        await createNotifications(notificationsToCreate);
+      }
+    } catch {
+      // Non-blocking notification failure should never fail comment posting
+    }
 
     return json(comment, 201);
   } catch (err) {

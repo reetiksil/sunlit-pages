@@ -22,13 +22,17 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
 
   try {
     const updated = await updateRequestStatus(params.id, parsed.data.status);
-    // Optional notification when fulfilled
+    // Optional notification when fulfilled (awaited so serverless handler completes dispatch)
     if (parsed.data.status === "fulfilled" && updated.userEmail) {
-      void sendNotificationEmail(
-        updated.userEmail,
-        `Sunlit Pages — "${updated.title}" is now available`,
-        `Your requested book "${updated.title}" by ${updated.author} has been added to the Sunlit Pages library!`
-      ).catch((err) => console.error("[BOOK REQUEST NOTIFY ERROR]", err));
+      try {
+        await sendNotificationEmail(
+          updated.userEmail,
+          `Sunlit Pages — "${updated.title}" is now available`,
+          `Your requested book "${updated.title}" by ${updated.author} has been added to the Sunlit Pages library!`
+        );
+      } catch (err) {
+        console.error("[BOOK REQUEST NOTIFY ERROR]", err);
+      }
     }
     return json(updated);
   } catch (err) {

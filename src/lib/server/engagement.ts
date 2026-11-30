@@ -273,22 +273,28 @@ export async function getReactionSummaries(
   if (uniqueIds.length === 0) return {};
 
   if (supabaseAdmin) {
-    const { data, error } = await supabaseAdmin
-      .from("reactions")
-      .select("target_id, user_id, reaction")
-      .eq("target_type", targetType)
-      .in("target_id", uniqueIds);
-    if (error) {
-      console.error("[Supabase] getReactionSummaries error:", error.message);
-      throw new Error("Could not load reaction counts.");
-    }
-    const grouped = new Map<string, Array<{ user_id: string; reaction: ReactionType }>>();
-    for (const row of (data ?? []) as SupabaseReactionRow[]) {
-      const list = grouped.get(row.target_id);
-      if (list) list.push(row);
-      else grouped.set(row.target_id, [row]);
-    }
     const out: Record<string, ReactionSummary> = {};
+    const chunkSize = 200;
+    const grouped = new Map<string, Array<{ user_id: string; reaction: ReactionType }>>();
+
+    for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+      const chunk = uniqueIds.slice(i, i + chunkSize);
+      const { data, error } = await supabaseAdmin
+        .from("reactions")
+        .select("target_id, user_id, reaction")
+        .eq("target_type", targetType)
+        .in("target_id", chunk);
+      if (error) {
+        console.error("[Supabase] getReactionSummaries error:", error.message);
+        throw new Error("Could not load reaction counts.");
+      }
+      for (const row of (data ?? []) as SupabaseReactionRow[]) {
+        const list = grouped.get(row.target_id);
+        if (list) list.push(row);
+        else grouped.set(row.target_id, [row]);
+      }
+    }
+
     for (const id of uniqueIds) {
       out[id] = summarizeReactionRows(grouped.get(id) ?? [], currentUserId);
     }
@@ -527,14 +533,43 @@ export async function getCommentById(
 export async function getUserCommentStats(
   userId: string
 ): Promise<{ totalComments: number; totalLikes: number; totalDislikes: number }> {
-  const { comments, total } = await listUserComments(userId, { limit: 50, offset: 0 });
+  if (supabaseAdmin) {
+    const { data, count, error } = await supabaseAdmin
+      .from("comments")
+      .select("id", { count: "exact" })
+      .eq("user_id", userId);
+    if (error) {
+      console.error("[Supabase] getUserCommentStats error:", error.message);
+      return { totalComments: 0, totalLikes: 0, totalDislikes: 0 };
+    }
+    const ids = ((data ?? []) as Array<{ id: string }>).map((r) => r.id);
+    const summaries = await getReactionSummaries("comment", ids);
+    let totalLikes = 0;
+    let totalDislikes = 0;
+    for (const id of ids) {
+      const sum = summaries[id];
+      if (sum) {
+        totalLikes += sum.likeCount;
+        totalDislikes += sum.dislikeCount;
+      }
+    }
+    return { totalComments: count ?? ids.length, totalLikes, totalDislikes };
+  }
+
+  const s = await load();
+  let totalComments = 0;
   let totalLikes = 0;
   let totalDislikes = 0;
-  for (const c of comments) {
-    totalLikes += c.likeCount;
-    totalDislikes += c.dislikeCount;
+  for (const list of Object.values(s.comments)) {
+    for (const c of list) {
+      if (c.userId !== userId) continue;
+      totalComments += 1;
+      const sum = computeSummary(s.reactions[targetKey("comment", c.id)]);
+      totalLikes += sum.likeCount;
+      totalDislikes += sum.dislikeCount;
+    }
   }
-  return { totalComments: total, totalLikes, totalDislikes };
+  return { totalComments, totalLikes, totalDislikes };
 }
 
 export async function listRecentCommentTimestamps(sinceIso: string): Promise<string[]> {
@@ -650,17 +685,24 @@ export async function deleteComment(
       return "forbidden";
     }
 
-    // Clean up associated reactions and delete the comment
+    // Collect direct replies so deleting a parent doesn't orphan child replies
+    const { data: childRows } = await supabaseAdmin
+      .from("comments")
+      .select("id")
+      .eq("parent_id", commentId);
+    const idsToDelete = [commentId, ...((childRows ?? []) as Array<{ id: string }>).map((r) => r.id)];
+
+    // Clean up associated reactions and delete the comment(s)
     await supabaseAdmin
       .from("reactions")
       .delete()
       .eq("target_type", "comment")
-      .eq("target_id", commentId);
+      .in("target_id", idsToDelete);
 
     const { error: delErr } = await supabaseAdmin
       .from("comments")
       .delete()
-      .eq("id", commentId);
+      .in("id", idsToDelete);
 
     if (delErr) {
       console.error("[Supabase] deleteComment error:", delErr.message);
@@ -681,13 +723,80 @@ export async function deleteComment(
       return "forbidden";
     }
 
-    list.splice(idx, 1);
-    delete s.reactions[targetKey("comment", commentId)];
-    if (list.length === 0) {
+    const removedIds = new Set<string>([commentId]);
+    for (const item of list) {
+      if (item.parentId === commentId) removedIds.add(item.id);
+    }
+
+    s.comments[key] = list.filter((c) => !removedIds.has(c.id));
+    for (const removedId of removedIds) {
+      delete s.reactions[targetKey("comment", removedId)];
+    }
+    if (s.comments[key].length === 0) {
       delete s.comments[key];
     }
 
     return "deleted";
+  });
+}
+
+/** Remove all comments and reactions linked to deleted books, chapters, or reviews. */
+export async function deleteEngagementForTargets(
+  targetType: CommentTargetType | "review",
+  targetIds: string[]
+): Promise<void> {
+  const uniqueIds = Array.from(new Set(targetIds.filter(Boolean)));
+  if (uniqueIds.length === 0) return;
+
+  if (supabaseAdmin) {
+    if (targetType === "book" || targetType === "chapter") {
+      for (let i = 0; i < uniqueIds.length; i += 200) {
+        const chunk = uniqueIds.slice(i, i + 200);
+        const { data: cRows } = await supabaseAdmin
+          .from("comments")
+          .select("id")
+          .eq("target_type", targetType)
+          .in("target_id", chunk);
+        const commentIds = ((cRows ?? []) as Array<{ id: string }>).map((r) => r.id);
+        for (let j = 0; j < commentIds.length; j += 200) {
+          await supabaseAdmin
+            .from("reactions")
+            .delete()
+            .eq("target_type", "comment")
+            .in("target_id", commentIds.slice(j, j + 200));
+        }
+        await supabaseAdmin
+          .from("comments")
+          .delete()
+          .eq("target_type", targetType)
+          .in("target_id", chunk);
+      }
+    }
+
+    if (targetType === "chapter" || targetType === "review") {
+      for (let i = 0; i < uniqueIds.length; i += 200) {
+        await supabaseAdmin
+          .from("reactions")
+          .delete()
+          .eq("target_type", targetType)
+          .in("target_id", uniqueIds.slice(i, i + 200));
+      }
+    }
+    return;
+  }
+
+  await mutate((s) => {
+    for (const tid of uniqueIds) {
+      const key = targetKey(targetType, tid);
+      if (targetType === "book" || targetType === "chapter") {
+        const comments = s.comments[key] ?? [];
+        for (const c of comments) {
+          delete s.reactions[targetKey("comment", c.id)];
+        }
+        delete s.comments[key];
+      }
+      delete s.reactions[key];
+    }
   });
 }
 

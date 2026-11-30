@@ -6,13 +6,16 @@ import {
   _resetEngagementStoreForTests,
   addComment,
   deleteComment,
+  deleteEngagementForTargets,
   flushEngagementStore,
   getReactionSummaries,
   getReactionSummary,
+  getUserCommentStats,
   listComments,
   listUserComments,
   toggleReaction,
 } from "@/lib/server/engagement";
+import { postgrestQuote } from "@/lib/supabase/admin";
 import { rateLimitCheck } from "@/lib/server/rateLimit";
 
 const tempDir = path.join(os.tmpdir(), `sunlit-engagement-test-${Date.now()}`);
@@ -195,5 +198,73 @@ describe("Engagement Store (Comments, Likes/Dislikes, Concurrency & Rate Limits)
     expect(page2.hasMore).toBe(false);
     expect(page2.comments).toHaveLength(1);
     expect(page2.comments[0].id).toBe("uc-1");
+  });
+
+  it("cascades deleteComment to child replies and cleans up target engagement", async () => {
+    await addComment({
+      id: "parent-1",
+      targetType: "chapter",
+      targetId: "ch-del-1",
+      userId: "u1",
+      userName: "Alice",
+      content: "Parent note",
+    });
+    await addComment({
+      id: "reply-1",
+      targetType: "chapter",
+      targetId: "ch-del-1",
+      parentId: "parent-1",
+      userId: "u2",
+      userName: "Bob",
+      content: "Child reply",
+    });
+    await toggleReaction("comment", "reply-1", "u1", "like");
+    await toggleReaction("chapter", "ch-del-1", "u1", "like");
+
+    const delOutcome = await deleteComment("chapter", "ch-del-1", "parent-1", "u1", false);
+    expect(delOutcome).toBe("deleted");
+
+    const remaining = await listComments("chapter", "ch-del-1");
+    expect(remaining.total).toBe(0);
+    expect((await getReactionSummary("comment", "reply-1")).likeCount).toBe(0);
+
+    await addComment({
+      id: "ch-c1",
+      targetType: "chapter",
+      targetId: "ch-del-1",
+      userId: "u1",
+      userName: "Alice",
+      content: "Remaining chapter note",
+    });
+    await toggleReaction("comment", "ch-c1", "u2", "dislike");
+    await deleteEngagementForTargets("chapter", ["ch-del-1"]);
+    expect((await listComments("chapter", "ch-del-1")).total).toBe(0);
+    expect((await getReactionSummary("chapter", "ch-del-1")).likeCount).toBe(0);
+    expect((await getReactionSummary("comment", "ch-c1")).dislikeCount).toBe(0);
+  });
+
+  it("aggregates user comment likes/dislikes across more than 50 comments", async () => {
+    for (let i = 0; i < 55; i++) {
+      const id = `bulk-c-${i}`;
+      await addComment({
+        id,
+        targetType: "book",
+        targetId: "book-bulk",
+        userId: "prolific-user",
+        userName: "Prolific",
+        content: `Comment #${i}`,
+      });
+      await toggleReaction("comment", id, "voter-1", i % 2 === 0 ? "like" : "dislike");
+    }
+
+    const stats = await getUserCommentStats("prolific-user");
+    expect(stats.totalComments).toBe(55);
+    expect(stats.totalLikes).toBe(28);
+    expect(stats.totalDislikes).toBe(27);
+  });
+
+  it("quotes PostgREST filter values safely for emails and slugs", () => {
+    expect(postgrestQuote("user+test@example.com")).toBe('"user+test@example.com"');
+    expect(postgrestQuote('a,"b"(c)\\d')).toBe('"a,\\"b\\"(c)\\\\d"');
   });
 });

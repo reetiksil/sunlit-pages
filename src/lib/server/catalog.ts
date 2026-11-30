@@ -3,7 +3,8 @@ import path from "path";
 import { SEED_BOOKS, SEED_CHAPTERS, GENRES as SEED_GENRES } from "@/data/seed";
 import type { Book, Chapter, Genre, Review, ShelfCategory, ReadingProgress } from "@/types";
 import { dataDir } from "@/lib/server/users";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { deleteEngagementForTargets } from "@/lib/server/engagement";
+import { postgrestQuote, supabaseAdmin } from "@/lib/supabase/admin";
 
 interface UserBookshelfData {
   shelf: Record<string, ShelfCategory>;
@@ -389,9 +390,21 @@ export async function upsertBook(book: Book): Promise<Book> {
 
 export async function deleteBook(id: string): Promise<void> {
   if (supabaseAdmin) {
+    const [{ data: chRows }, { data: revRows }] = await Promise.all([
+      supabaseAdmin.from("chapters").select("id").eq("book_id", id),
+      supabaseAdmin.from("reviews").select("id").eq("book_id", id),
+    ]);
+    const chapterIds = ((chRows ?? []) as Array<{ id: string }>).map((r) => r.id);
+    const reviewIds = ((revRows ?? []) as Array<{ id: string }>).map((r) => r.id);
+
+    await Promise.all([
+      deleteEngagementForTargets("book", [id]),
+      deleteEngagementForTargets("chapter", chapterIds),
+      deleteEngagementForTargets("review", reviewIds),
+    ]);
+
     await supabaseAdmin.from("chapters").delete().eq("book_id", id);
     await supabaseAdmin.from("reviews").delete().eq("book_id", id);
-    await supabaseAdmin.from("comments").delete().eq("target_type", "book").eq("target_id", id);
     const { error } = await supabaseAdmin.from("books").delete().eq("id", id);
     if (error) {
       console.error("[Supabase] deleteBook error:", error.message);
@@ -400,12 +413,21 @@ export async function deleteBook(id: string): Promise<void> {
     return;
   }
 
-  return mutate((s) => {
+  const deletedTargets = await mutate((s) => {
+    const chapterIds = (s.chapters[id] ?? []).map((c) => c.id);
+    const reviewIds = (s.reviews[id] ?? []).map((r) => r.id);
     s.books = s.books.filter((b) => b.id !== id);
     delete s.chapters[id];
     delete s.reviews[id];
     delete s.viewIps[id];
+    return { chapterIds, reviewIds };
   });
+
+  await Promise.all([
+    deleteEngagementForTargets("book", [id]),
+    deleteEngagementForTargets("chapter", deletedTargets.chapterIds),
+    deleteEngagementForTargets("review", deletedTargets.reviewIds),
+  ]);
 }
 
 export async function saveChapter(bookId: string, chapter: Chapter): Promise<Chapter> {
@@ -470,7 +492,10 @@ export async function deleteChapter(bookId: string, chapterId: string): Promise<
 
     const existing = await listChapters(book.id);
     const startsWithZero = existing.some((c) => c.number === 0);
-    await supabaseAdmin.from("chapters").delete().eq("id", chapterId).eq("book_id", book.id);
+    await Promise.all([
+      deleteEngagementForTargets("chapter", [chapterId]),
+      supabaseAdmin.from("chapters").delete().eq("id", chapterId).eq("book_id", book.id),
+    ]);
 
     const remaining = existing.filter((c) => c.id !== chapterId);
     const baseNumber = startsWithZero ? 0 : 1;
@@ -505,6 +530,8 @@ export async function deleteChapter(bookId: string, chapterId: string): Promise<
     book.chapterCount = list.length;
     book.updatedAt = new Date().toISOString();
   });
+
+  await deleteEngagementForTargets("chapter", [chapterId]);
 }
 
 export async function reorderChapters(bookId: string, chapterIds: string[]): Promise<Chapter[]> {
@@ -580,6 +607,12 @@ export async function recordBookView(bookId: string, ip: string): Promise<number
     const now = Date.now();
     const last = recentViewCache.get(cacheKey) ?? 0;
     if (now - last > 30 * 60 * 1000) {
+      if (recentViewCache.size > 2000) {
+        const cutoff = now - 30 * 60 * 1000;
+        for (const [k, ts] of recentViewCache.entries()) {
+          if (ts < cutoff) recentViewCache.delete(k);
+        }
+      }
       recentViewCache.set(cacheKey, now);
       const nextViews = (book.views || 0) + 1;
       await supabaseAdmin.from("books").update({ views: nextViews }).eq("id", book.id);
@@ -633,7 +666,7 @@ export async function createGenre(genre: Genre): Promise<Genre> {
     const { data: existing } = await supabaseAdmin
       .from("genres")
       .select("id")
-      .or(`slug.ilike.${genre.slug},name.ilike.${genre.name}`)
+      .or(`slug.ilike.${postgrestQuote(genre.slug)},name.ilike.${postgrestQuote(genre.name)}`)
       .maybeSingle();
     if (existing) throw new Error("A genre with this name or slug already exists.");
 
@@ -664,7 +697,10 @@ export async function createGenre(genre: Genre): Promise<Genre> {
 
 export async function deleteGenre(idOrSlug: string): Promise<void> {
   if (supabaseAdmin) {
-    await supabaseAdmin.from("genres").delete().or(`id.eq.${idOrSlug},slug.eq.${idOrSlug}`);
+    await supabaseAdmin
+      .from("genres")
+      .delete()
+      .or(`id.eq.${postgrestQuote(idOrSlug)},slug.eq.${postgrestQuote(idOrSlug)}`);
     return;
   }
 

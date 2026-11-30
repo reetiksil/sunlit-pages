@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useState, useEffect } from "react";
+import React, { Suspense, useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -345,15 +345,32 @@ function BrowseContent() {
   const [genreNotice, setGenreNotice] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
 
+  const lastSyncedQsRef = useRef<string | null>(null);
+
   useEffect(() => {
     setMounted(true);
   }, []);
 
-  // Sync author if query param changes
+  // Sync local filter state when user navigates via external links/search while already on /browse
+  const currentSearchQs = searchParams.toString();
   useEffect(() => {
-    const currentAuthorParam = searchParams.get("author") ?? "";
-    setAuthor(currentAuthorParam);
-  }, [searchParams]);
+    if (lastSyncedQsRef.current === currentSearchQs) return;
+    lastSyncedQsRef.current = currentSearchQs;
+
+    const nextQuery = searchParams.get("q") ?? "";
+    const nextAuthor = searchParams.get("author") ?? "";
+    const nextGenres = (searchParams.get("genres")?.split(",").filter(Boolean) as GenreSlug[]) ?? [];
+    const nextStatus = (searchParams.get("status") as BookStatus | "all") ?? "all";
+    const nextSort =
+      (searchParams.get("sort") as "popular" | "newest" | "rating" | "az") ?? "popular";
+
+    setQuery(nextQuery);
+    setDebouncedQuery(nextQuery);
+    setAuthor(nextAuthor);
+    setSelectedGenres(nextGenres);
+    setStatus(nextStatus);
+    setSort(nextSort);
+  }, [currentSearchQs, searchParams]);
 
   // Debounce search input
   useEffect(() => {
@@ -371,6 +388,8 @@ function BrowseContent() {
     if (sort !== "popular") params.set("sort", sort);
 
     const qs = params.toString();
+    if (qs === lastSyncedQsRef.current) return;
+    lastSyncedQsRef.current = qs;
     router.replace(qs ? `/browse?${qs}` : "/browse", { scroll: false });
   }, [debouncedQuery, author, selectedGenres, status, sort, router]);
 
@@ -401,6 +420,7 @@ function BrowseContent() {
 
   const clearAllFilters = () => {
     setQuery("");
+    setDebouncedQuery("");
     setAuthor("");
     setSelectedGenres([]);
     setStatus("all");

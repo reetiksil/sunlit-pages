@@ -111,9 +111,9 @@ export async function searchBooks(query: string): Promise<Book[]> {
 export async function getGenres(): Promise<Genre[]> {
   try {
     const res = await request<Genre[]>("/api/catalog/genres", { cache: "no-store" });
-    if (Array.isArray(res) && res.length > 0) return res;
+    if (Array.isArray(res)) return res;
   } catch {
-    // fallback to static genres
+    // fallback to static genres only when request fails
   }
   return GENRES;
 }

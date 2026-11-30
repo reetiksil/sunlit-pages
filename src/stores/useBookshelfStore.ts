@@ -6,6 +6,7 @@ import { ReadingProgress, ShelfCategory } from "@/types";
 interface BookshelfState {
   shelf: Record<string, ShelfCategory>; // bookId -> category
   progress: Record<string, ReadingProgress>; // bookId -> progress
+  serverSyncEnabled: boolean;
   setShelfCategory: (bookId: string, category: ShelfCategory | null) => void;
   updateProgress: (data: {
     bookId: string;
@@ -15,16 +16,30 @@ interface BookshelfState {
     scrollPercentage: number;
   }) => void;
   syncWithServer: () => Promise<void>;
+  resetLocalShelf: () => void;
 }
 
-let syncTimeout: NodeJS.Timeout | null = null;
-function scheduleServerSync(shelf: Record<string, ShelfCategory>, progress: Record<string, ReadingProgress>) {
-  if (syncTimeout) clearTimeout(syncTimeout);
+let syncTimeout: ReturnType<typeof setTimeout> | null = null;
+function cancelScheduledSync() {
+  if (syncTimeout) {
+    clearTimeout(syncTimeout);
+    syncTimeout = null;
+  }
+}
+
+function scheduleServerSync(
+  shelf: Record<string, ShelfCategory>,
+  progress: Record<string, ReadingProgress>,
+  enabled: boolean
+) {
+  if (!enabled || typeof window === "undefined") return;
+  cancelScheduledSync();
   syncTimeout = setTimeout(async () => {
     try {
       await fetch("/api/user/bookshelf", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
         body: JSON.stringify({ shelf, progress }),
       });
     } catch {}
@@ -34,37 +49,35 @@ function scheduleServerSync(shelf: Record<string, ShelfCategory>, progress: Reco
 export const useBookshelfStore = create<BookshelfState>()(
   persist(
     (set, get) => ({
-      shelf: {
-        "book-1": "reading",
-        "book-2": "completed",
-        "book-3": "plan-to-read",
-      },
-      progress: {
-        "book-1": {
-          bookId: "book-1",
-          bookSlug: "the-lantern-by-the-hill",
-          lastChapter: 3,
-          totalChapters: 12,
-          scrollPercentage: 45,
-          readChapters: [1, 2, 3],
-          updatedAt: new Date().toISOString(),
-        },
+      shelf: {},
+      progress: {},
+      serverSyncEnabled: false,
+      resetLocalShelf: () => {
+        cancelScheduledSync();
+        set({ shelf: {}, progress: {}, serverSyncEnabled: false });
       },
       syncWithServer: async () => {
         try {
-          const res = await fetch("/api/user/bookshelf");
+          const res = await fetch("/api/user/bookshelf", {
+            credentials: "same-origin",
+            cache: "no-store",
+          });
           if (res.ok) {
             const data = await res.json();
             if (data?.initialized) {
               set((state) => ({
                 shelf: data.shelf || {},
                 progress: { ...state.progress, ...(data.progress || {}) },
+                serverSyncEnabled: true,
               }));
-            } else if (data && (Object.keys(data.shelf || {}).length > 0 || Object.keys(data.progress || {}).length > 0)) {
-              set((state) => ({
-                shelf: { ...state.shelf, ...data.shelf },
-                progress: { ...state.progress, ...data.progress },
-              }));
+            } else {
+              const current = get();
+              const hasLocal =
+                Object.keys(current.shelf).length > 0 || Object.keys(current.progress).length > 0;
+              set({ serverSyncEnabled: true });
+              if (hasLocal) {
+                scheduleServerSync(current.shelf, current.progress, true);
+              }
             }
           }
         } catch {}
@@ -74,7 +87,7 @@ export const useBookshelfStore = create<BookshelfState>()(
           const next = { ...state.shelf };
           if (!category) delete next[bookId];
           else next[bookId] = category;
-          scheduleServerSync(next, state.progress);
+          scheduleServerSync(next, state.progress, state.serverSyncEnabled);
           return { shelf: next };
         }),
       updateProgress: ({ bookId, bookSlug, chapterNumber, totalChapters, scrollPercentage }) =>
@@ -100,7 +113,7 @@ export const useBookshelfStore = create<BookshelfState>()(
             },
           };
 
-          scheduleServerSync(nextShelf, nextProgress);
+          scheduleServerSync(nextShelf, nextProgress, state.serverSyncEnabled);
 
           return {
             shelf: nextShelf,
@@ -110,6 +123,7 @@ export const useBookshelfStore = create<BookshelfState>()(
     }),
     {
       name: "sunlit-bookshelf-store",
+      partialize: (state) => ({ shelf: state.shelf, progress: state.progress }),
     }
   )
 );

@@ -49,6 +49,7 @@ function ProfileContent() {
 
   const [replyingComment, setReplyingComment] = useState<AdminUserComment | null>(null);
   const [replyText, setReplyText] = useState("");
+  const [replyError, setReplyError] = useState<string | null>(null);
   const [extraComments, setExtraComments] = useState<AdminUserComment[]>([]);
   const [loadingMore, setLoadingMore] = useState(false);
 
@@ -116,8 +117,14 @@ function ProfileContent() {
     onSuccess: () => {
       setReplyingComment(null);
       setReplyText("");
+      setReplyError(null);
       setExtraComments([]);
       queryClient.invalidateQueries({ queryKey: ["user-profile"] });
+      queryClient.invalidateQueries({ queryKey: ["user-notifications"] });
+      queryClient.invalidateQueries({ queryKey: ["comments"] });
+    },
+    onError: (e: unknown) => {
+      setReplyError(e instanceof Error ? e.message : "Could not post reply.");
     },
   });
 
@@ -487,6 +494,7 @@ function ProfileContent() {
                     <button
                       type="button"
                       onClick={() => {
+                        setReplyError(null);
                         if (replyingComment?.id === c.id) {
                           setReplyingComment(null);
                           setReplyText("");
@@ -526,6 +534,11 @@ function ProfileContent() {
                         placeholder="Write a follow-up reply…"
                         className="w-full rounded-xl border border-border bg-bg px-3 py-2 text-xs text-text focus:outline-none focus:ring-2 focus:ring-primary/50"
                       />
+                      {replyError && (
+                        <p role="alert" className="text-xs font-medium text-danger">
+                          {replyError}
+                        </p>
+                      )}
                       <div className="flex justify-end">
                         <button
                           type="submit"
