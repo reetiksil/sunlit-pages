@@ -200,6 +200,27 @@ export interface Announcement {
   updatedAt: string;
 }
 
+export type CommentReportReason = "spam" | "harassment" | "spoilers" | "inappropriate" | "other";
+export type CommentReportStatus = "open" | "resolved" | "dismissed";
+
+export interface CommentReport {
+  id: string;
+  commentId: string;
+  targetType: CommentTargetType;
+  targetId: string;
+  commentAuthorId: string;
+  commentAuthorName: string;
+  commentExcerpt: string;
+  reporterId: string;
+  reporterName: string;
+  reason: CommentReportReason;
+  details?: string;
+  status: CommentReportStatus;
+  createdAt: string;
+  targetLabel?: string;
+  targetHref?: string;
+}
+
 export interface BookRequest {
   id: string;
   userId: string;

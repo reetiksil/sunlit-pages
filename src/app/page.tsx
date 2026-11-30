@@ -104,15 +104,28 @@ export default function HomePage() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-16 px-4 py-8 sm:px-6 lg:px-8">
-      {/* Salon Announcements */}
-      {announcements.length > 0 && (
-        <section aria-labelledby="announcements-heading" className="space-y-3">
+      {/* Salon Announcements (Always discoverable; expands when active notices exist) */}
+      <section aria-labelledby="announcements-heading" className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Megaphone className="h-4 w-4 text-primary" />
             <h2 id="announcements-heading" className="font-serif text-base font-semibold tracking-tight text-text">
               Salon Announcements
             </h2>
           </div>
+          <Link href="/announcements" className="text-xs font-semibold text-primary hover:underline">
+            View all →
+          </Link>
+        </div>
+        {announcements.length === 0 ? (
+          <Link
+            href="/announcements"
+            className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface/80 px-4 py-3 text-xs text-text-muted hover:bg-surface-soft transition-colors"
+          >
+            <span>No active notices from the curator or developer right now.</span>
+            <span className="font-semibold text-primary shrink-0">Announcements archive →</span>
+          </Link>
+        ) : (
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {announcements.slice(0, 4).map((ann) => (
               <div
@@ -149,8 +162,8 @@ export default function HomePage() {
               </div>
             ))}
           </div>
-        </section>
-      )}
+        )}
+      </section>
 
       {/* 1. Calm Featured Hero Carousel */}
       <section

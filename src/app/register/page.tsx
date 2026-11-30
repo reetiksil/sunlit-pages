@@ -8,7 +8,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { registerSchema, type RegisterInput, PASSWORD_MIN_LENGTH } from "@/lib/authSchemas";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { sendVerificationOtp, verifyRegistrationOtp } from "@/services/api";
-import { Mail, ShieldCheck } from "lucide-react";
+import { Eye, EyeOff, Mail, ShieldCheck } from "lucide-react";
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -24,6 +24,7 @@ export default function RegisterPage() {
   const [otpSuccess, setOtpSuccess] = useState<string | null>(null);
   const [otpMessage, setOtpMessage] = useState<string | null>(null);
   const [otpDeliveryMethod, setOtpDeliveryMethod] = useState<string | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
 
   const {
     register,
@@ -132,15 +133,25 @@ export default function RegisterPage() {
 
               <div className="field">
                 <label htmlFor="password" className="label">Password</label>
-                <input
-                  id="password"
-                  type="password"
-                  autoComplete="new-password"
-                  className="input"
-                  aria-invalid={!!errors.password}
-                  aria-describedby="pw-hint"
-                  {...register("password")}
-                />
+                <div className="relative">
+                  <input
+                    id="password"
+                    type={showPassword ? "text" : "password"}
+                    autoComplete="new-password"
+                    className="input pr-11"
+                    aria-invalid={!!errors.password}
+                    aria-describedby="pw-hint"
+                    {...register("password")}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-text-muted hover:text-text rounded-md"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
                 <p id="pw-hint" className="text-xs text-text-muted">At least {PASSWORD_MIN_LENGTH} characters.</p>
                 {errors.password && <p className="form-error">{errors.password.message}</p>}
               </div>

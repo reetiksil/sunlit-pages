@@ -287,6 +287,7 @@ export function Header() {
               <>
                 <Link href="/" className="menu-item" aria-current={pathname === "/" ? "page" : undefined}>Home</Link>
                 <Link href="/browse" className="menu-item" aria-current={pathname === "/browse" ? "page" : undefined}>Catalog</Link>
+                <Link href="/announcements" className="menu-item" aria-current={pathname === "/announcements" ? "page" : undefined}>Announcements</Link>
                 <Link href="/admin" className="menu-item font-bold text-primary" aria-current={pathname.startsWith("/admin") ? "page" : undefined}>
                   <span>Curator Console</span>
                   <Shield className="h-4 w-4" aria-hidden />
@@ -297,6 +298,7 @@ export function Header() {
                 {NAV_LINKS.map((l) => (
                   <Link key={l.href} href={l.href} className="menu-item" aria-current={pathname === l.href ? "page" : undefined}>{l.label}</Link>
                 ))}
+                <Link href="/announcements" className="menu-item" aria-current={pathname === "/announcements" ? "page" : undefined}>Announcements</Link>
                 <button
                   type="button"
                   onClick={() => {

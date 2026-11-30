@@ -1,14 +1,31 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
-import { MessageSquare, Send, Trash2, Edit3, Lock, Loader2, User as UserIcon, AlertTriangle, Ban, Reply } from "lucide-react";
+import { MessageSquare, Send, Trash2, Edit3, Lock, Loader2, User as UserIcon, AlertTriangle, Ban, Reply, Flag } from "lucide-react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { banUser, deleteComment, editComment, getComments, postComment, warnUser } from "@/services/api";
+import { banUser, deleteComment, editComment, getComments, postComment, reportComment, warnUser } from "@/services/api";
 import { formatMentionHandle } from "@/lib/utils";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { ReactionButtons } from "@/components/social/ReactionButtons";
-import type { Comment, CommentSortOption, CommentTargetType } from "@/types";
+import type { Comment, CommentReportReason, CommentSortOption, CommentTargetType } from "@/types";
+
+const REPORT_REASONS: { value: CommentReportReason; label: string }[] = [
+  { value: "spam", label: "Spam or unwanted promotion" },
+  { value: "harassment", label: "Harassment or disrespect" },
+  { value: "spoilers", label: "Unmarked plot spoilers" },
+  { value: "inappropriate", label: "Inappropriate or abusive content" },
+  { value: "other", label: "Other issue" },
+];
+
+function readCommentTargetFromLocation(): string | undefined {
+  if (typeof window === "undefined") return undefined;
+  const sp = new URLSearchParams(window.location.search);
+  const fromQuery = sp.get("comment");
+  const hash = window.location.hash;
+  const fromHash = hash.startsWith("#comment-") ? hash.slice("#comment-".length) : null;
+  return (fromQuery || fromHash || "").trim() || undefined;
+}
 
 interface CommentsSectionProps {
   targetType: CommentTargetType;
@@ -38,24 +55,28 @@ export function CommentsSection({
   const [extraComments, setExtraComments] = useState<Comment[]>([]);
   const [loadingMore, setLoadingMore] = useState(false);
   const [sort, setSort] = useState<CommentSortOption>("newest");
-  const [highlightTargetId, setHighlightTargetId] = useState<string | undefined>(undefined);
+  const [highlightTargetId, setHighlightTargetId] = useState<string | undefined>(() => readCommentTargetFromLocation());
   const [activeHighlightId, setActiveHighlightId] = useState<string | null>(null);
+  const [reportingCommentId, setReportingCommentId] = useState<string | null>(null);
+  const [reportReason, setReportReason] = useState<CommentReportReason>("spam");
+  const [reportDetails, setReportDetails] = useState("");
+  const scrolledForRef = useRef<string | null>(null);
 
   // Detect notification deep-link (?comment=<id> or #comment-<id>)
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const detectTarget = () => {
-      const sp = new URLSearchParams(window.location.search);
-      const fromQuery = sp.get("comment");
-      const hash = window.location.hash;
-      const fromHash = hash.startsWith("#comment-") ? hash.slice("#comment-".length) : null;
-      const id = (fromQuery || fromHash || "").trim() || undefined;
-      setHighlightTargetId(id);
+    const detectOnEvent = () => {
+      scrolledForRef.current = null;
+      setHighlightTargetId(readCommentTargetFromLocation());
     };
-    detectTarget();
-    window.addEventListener("hashchange", detectTarget);
-    return () => window.removeEventListener("hashchange", detectTarget);
-  }, []);
+    setHighlightTargetId(readCommentTargetFromLocation());
+    window.addEventListener("hashchange", detectOnEvent);
+    window.addEventListener("popstate", detectOnEvent);
+    return () => {
+      window.removeEventListener("hashchange", detectOnEvent);
+      window.removeEventListener("popstate", detectOnEvent);
+    };
+  }, [targetType, targetId]);
 
   // Reset paginated list & inline forms if target, sort, or signed-in user changes
   useEffect(() => {
@@ -244,18 +265,51 @@ export function CommentsSection({
       )
     );
   };
+  const reportMutation = useMutation({
+    mutationFn: (payload: { commentId: string; reason: CommentReportReason; details: string }) =>
+      reportComment({
+        targetType,
+        targetId,
+        commentId: payload.commentId,
+        reason: payload.reason,
+        details: payload.details.trim() || undefined,
+      }),
+    onSuccess: (res) => {
+      setReportingCommentId(null);
+      setReportDetails("");
+      setReportReason("spam");
+      setErrorMsg(null);
+      setModNotice(res.message || "Comment reported to the moderators.");
+    },
+    onError: (err: Error) => {
+      setErrorMsg(err.message || "Could not submit report.");
+    },
+  });
+
   const totalCount = data?.total ?? combinedComments.length;
   const loadedTopCount = topLevelComments.filter((c) => !c.parentId).length;
   const canLoadMore = loadedTopCount < totalCount;
 
   useEffect(() => {
     if (!highlightTargetId || isLoading) return;
-    const el = document.getElementById(`comment-${highlightTargetId}`);
-    if (!el) return;
-    el.scrollIntoView({ behavior: "smooth", block: "center" });
-    setActiveHighlightId(highlightTargetId);
-    const timer = setTimeout(() => setActiveHighlightId(null), 4000);
-    return () => clearTimeout(timer);
+    if (scrolledForRef.current === highlightTargetId) return;
+    let clearTimer: ReturnType<typeof setTimeout> | undefined;
+    const scrollTimer = setTimeout(() => {
+      const el = document.getElementById(`comment-${highlightTargetId}`);
+      if (!el) return;
+      scrolledForRef.current = highlightTargetId;
+      requestAnimationFrame(() => {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+      });
+      setActiveHighlightId(highlightTargetId);
+      clearTimer = setTimeout(() => {
+        setActiveHighlightId((prev) => (prev === highlightTargetId ? null : prev));
+      }, 5500);
+    }, 160);
+    return () => {
+      clearTimeout(scrollTimer);
+      if (clearTimer) clearTimeout(clearTimer);
+    };
   }, [highlightTargetId, isLoading, combinedComments.length]);
 
   const isReader = variant === "reader";
@@ -267,8 +321,83 @@ export function CommentsSection({
       }
     : undefined;
 
+  const getCommentContainerStyle = (highlighted: boolean, baseStyle?: React.CSSProperties): React.CSSProperties | undefined => {
+    if (!highlighted) return baseStyle;
+    return {
+      ...baseStyle,
+      ...(isReader ? { backgroundColor: "rgba(217, 119, 6, 0.14)" } : {}),
+      borderColor: "#d97706",
+      boxShadow: "0 0 0 3px rgba(217, 119, 6, 0.24)",
+    };
+  };
+
+  const renderReportForm = (commentId: string) => {
+    if (reportingCommentId !== commentId) return null;
+    return (
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          reportMutation.mutate({
+            commentId,
+            reason: reportReason,
+            details: reportDetails,
+          });
+        }}
+        className="mt-2 rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 space-y-2.5 text-xs"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-semibold text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
+            <Flag className="h-3.5 w-3.5" />
+            Report comment to moderators
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setReportingCommentId(null);
+              setReportDetails("");
+            }}
+            className="text-[11px] opacity-75 hover:opacity-100 underline"
+          >
+            Cancel
+          </button>
+        </div>
+        <select
+          value={reportReason}
+          onChange={(e) => setReportReason(e.target.value as CommentReportReason)}
+          aria-label="Report reason"
+          className="w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs text-text-main focus:outline-none focus:ring-2 focus:ring-primary/30"
+        >
+          {REPORT_REASONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+        <textarea
+          rows={2}
+          maxLength={500}
+          value={reportDetails}
+          onChange={(e) => setReportDetails(e.target.value)}
+          placeholder="Optional details for the moderator..."
+          className="w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs text-text-main placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/30 resize-y"
+        />
+        <div className="flex justify-end gap-2">
+          <button
+            type="submit"
+            disabled={reportMutation.isPending}
+            className="inline-flex items-center gap-1.5 rounded-full bg-amber-600 px-3 py-1 text-[11px] font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+          >
+            {reportMutation.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Flag className="h-3 w-3" />}
+            Submit Report
+          </button>
+        </div>
+      </form>
+    );
+  };
+
   return (
     <section
+      id="comments-section"
       aria-label={heading || "Comments"}
       onClick={isReader ? (e) => e.stopPropagation() : undefined}
       onDoubleClick={isReader ? (e) => e.stopPropagation() : undefined}
@@ -449,11 +578,15 @@ export function CommentsSection({
               <article
                 key={c.id}
                 id={`comment-${c.id}`}
-                style={boxStyle}
-                className={`rounded-2xl border p-4 sm:p-5 space-y-2.5 transition-all ${
-                  activeHighlightId === c.id ? "ring-2 ring-primary bg-primary/10" : ""
-                } ${
-                  isReader ? "" : "border-border bg-surface shadow-xs"
+                style={getCommentContainerStyle(activeHighlightId === c.id, boxStyle)}
+                className={`rounded-2xl border p-4 sm:p-5 space-y-2.5 transition-all duration-300 ${
+                  activeHighlightId === c.id
+                    ? isReader
+                      ? ""
+                      : "border-primary bg-primary/10 shadow-md"
+                    : isReader
+                    ? ""
+                    : "border-border bg-surface shadow-xs"
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -636,7 +769,22 @@ export function CommentsSection({
                       {replyingTo?.id === c.id ? "Cancel" : "Reply"}
                     </button>
                   )}
+                  {user && user.id !== c.userId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setErrorMsg(null);
+                        setReportingCommentId((prev) => (prev === c.id ? null : c.id));
+                      }}
+                      title="Report comment"
+                      className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold opacity-70 hover:opacity-100 hover:text-amber-600 hover:bg-amber-500/10 transition-colors"
+                    >
+                      <Flag className="h-3 w-3" />
+                      Report
+                    </button>
+                  )}
                 </div>
+                {renderReportForm(c.id)}
 
                 {/* Inline Reply Composer */}
                 {user && replyingTo?.id === c.id && (
@@ -678,8 +826,13 @@ export function CommentsSection({
                         <div
                           key={r.id}
                           id={`comment-${r.id}`}
-                          className={`rounded-xl bg-surface-soft/35 p-3 space-y-1.5 transition-all ${
-                            activeHighlightId === r.id ? "ring-2 ring-primary bg-primary/10" : ""
+                          style={getCommentContainerStyle(activeHighlightId === r.id)}
+                          className={`rounded-xl p-3 space-y-1.5 transition-all duration-300 ${
+                            activeHighlightId === r.id
+                              ? isReader
+                                ? "border"
+                                : "border border-primary bg-primary/15 shadow-sm"
+                              : "bg-surface-soft/35"
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2 text-xs">
@@ -798,7 +951,22 @@ export function CommentsSection({
                                 Reply
                               </button>
                             )}
+                            {user && user.id !== r.userId && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setErrorMsg(null);
+                                  setReportingCommentId((prev) => (prev === r.id ? null : r.id));
+                                }}
+                                title="Report reply"
+                                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold opacity-70 hover:opacity-100 hover:text-amber-600 hover:bg-amber-500/10 transition-colors"
+                              >
+                                <Flag className="h-3 w-3" />
+                                Report
+                              </button>
+                            )}
                           </div>
+                          {renderReportForm(r.id)}
                         </div>
                       );
                     })}

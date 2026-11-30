@@ -9,7 +9,7 @@ import { loginSchema, type LoginInput } from "@/lib/authSchemas";
 import { safeNextPath } from "@/lib/safeRedirect";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { requestPasswordReset, resetPassword } from "@/services/api";
-import { KeyRound, Mail, ShieldCheck, X } from "lucide-react";
+import { Eye, EyeOff, KeyRound, Mail, ShieldCheck, X } from "lucide-react";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -25,6 +25,8 @@ export default function LoginPage() {
   const [resetLoading, setResetLoading] = useState(false);
   const [resetMessage, setResetMessage] = useState<string | null>(null);
   const [resetError, setResetError] = useState<string | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showResetPassword, setShowResetPassword] = useState(false);
 
   const {
     register,
@@ -137,15 +139,25 @@ export default function LoginPage() {
                 Forgot password?
               </button>
             </div>
-            <input
-              id="password"
-              type="password"
-              autoComplete="current-password"
-              className="input"
-              aria-invalid={!!errors.password}
-              aria-describedby={errors.password ? "pw-err" : undefined}
-              {...register("password")}
-            />
+            <div className="relative">
+              <input
+                id="password"
+                type={showPassword ? "text" : "password"}
+                autoComplete="current-password"
+                className="input pr-11"
+                aria-invalid={!!errors.password}
+                aria-describedby={errors.password ? "pw-err" : undefined}
+                {...register("password")}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-text-muted hover:text-text rounded-md"
+              >
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
             {errors.password && <p id="pw-err" className="form-error">{errors.password.message}</p>}
           </div>
 
@@ -229,14 +241,24 @@ export default function LoginPage() {
                 </div>
                 <div className="field">
                   <label className="label">New Password (min 8 chars)</label>
-                  <input
-                    type="password"
-                    required
-                    value={resetNewPass}
-                    onChange={(e) => setResetNewPass(e.target.value)}
-                    placeholder="••••••••"
-                    className="input"
-                  />
+                  <div className="relative">
+                    <input
+                      type={showResetPassword ? "text" : "password"}
+                      required
+                      value={resetNewPass}
+                      onChange={(e) => setResetNewPass(e.target.value)}
+                      placeholder="••••••••"
+                      className="input pr-11"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowResetPassword((v) => !v)}
+                      aria-label={showResetPassword ? "Hide new password" : "Show new password"}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-text-muted hover:text-text rounded-md"
+                    >
+                      {showResetPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
                 </div>
                 {resetError && <p className="form-error text-xs">{resetError}</p>}
                 {resetMessage && (

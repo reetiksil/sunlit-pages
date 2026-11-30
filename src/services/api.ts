@@ -9,6 +9,9 @@ import {
   BookRequest,
   Chapter,
   Comment,
+  CommentReport,
+  CommentReportReason,
+  CommentReportStatus,
   CommentSortOption,
   CommentTargetType,
   Genre,
@@ -411,6 +414,32 @@ export const markNotificationsRead = (notificationId?: string) =>
   request<{ ok: true }>("/api/user/notifications", {
     method: "PATCH",
     body: JSON.stringify({ notificationId }),
+  });
+
+export const reportComment = (data: {
+  targetType: CommentTargetType;
+  targetId: string;
+  commentId: string;
+  reason: CommentReportReason;
+  details?: string;
+}) =>
+  request<{ ok: true; report: CommentReport; message: string }>("/api/catalog/comments/report", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+
+export const getAdminCommentReports = () =>
+  request<CommentReport[]>("/api/admin/comment-reports", { cache: "no-store" });
+
+export const updateCommentReportStatus = (id: string, status: CommentReportStatus) =>
+  request<CommentReport>("/api/admin/comment-reports", {
+    method: "PATCH",
+    body: JSON.stringify({ id, status }),
+  });
+
+export const deleteCommentReport = (id: string) =>
+  request<{ ok: true }>(`/api/admin/comment-reports?id=${encodeURIComponent(id)}`, {
+    method: "DELETE",
   });
 
 export const getAdminAnalytics = () =>

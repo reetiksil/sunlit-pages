@@ -151,7 +151,14 @@ export default function ChapterReaderPage() {
   }, []);
 
   useEffect(() => {
-    window.scrollTo({ top: 0 });
+    const hasCommentDeepLink =
+      typeof window !== "undefined" &&
+      (new URLSearchParams(window.location.search).has("comment") ||
+        window.location.hash.startsWith("#comment-") ||
+        window.location.hash === "#comments-section");
+    if (!hasCommentDeepLink) {
+      window.scrollTo({ top: 0 });
+    }
     setScrollProgress(0);
     scrollRef.current = 0;
   }, [chapterNumber]);

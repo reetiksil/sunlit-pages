@@ -55,20 +55,36 @@ export async function POST(req: Request) {
 
   if (githubToken) {
     try {
-      const ghRes = await fetch(`https://api.github.com/repos/${repo}/issues`, {
+      const headers = {
+        Accept: "application/vnd.github+json",
+        Authorization: `Bearer ${githubToken}`,
+        "Content-Type": "application/json",
+        "User-Agent": "sunlit-pages-issue-reporter",
+      };
+      const issueTitle = `[${category.toUpperCase()}] ${title}`;
+      const label = category === "feature" ? "enhancement" : "bug";
+
+      let ghRes = await fetch(`https://api.github.com/repos/${repo}/issues`, {
         method: "POST",
-        headers: {
-          Accept: "application/vnd.github+json",
-          Authorization: `Bearer ${githubToken}`,
-          "Content-Type": "application/json",
-          "User-Agent": "sunlit-pages-issue-reporter",
-        },
+        headers,
         body: JSON.stringify({
-          title: `[${category.toUpperCase()}] ${title}`,
+          title: issueTitle,
           body: markdownBody,
-          labels: [category === "feature" ? "enhancement" : "bug"],
+          labels: [label],
         }),
       });
+
+      // If labels rejected (e.g. token missing label scope or label doesn't exist), retry without labels
+      if (ghRes.status === 422 || ghRes.status === 403) {
+        ghRes = await fetch(`https://api.github.com/repos/${repo}/issues`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            title: issueTitle,
+            body: markdownBody,
+          }),
+        });
+      }
 
       const ghData = (await ghRes.json().catch(() => ({}))) as {
         number?: number;

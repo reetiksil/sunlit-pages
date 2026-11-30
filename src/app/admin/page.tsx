@@ -43,6 +43,7 @@ import {
   RefreshCw,
   Megaphone,
   Pin,
+  Flag,
 } from "lucide-react";
 import { useAuthStore } from "@/stores/useAuthStore";
 import Link from "next/link";
@@ -69,8 +70,22 @@ import {
   adminCreateAnnouncement,
   adminUpdateAnnouncement,
   adminDeleteAnnouncement,
+  getAdminCommentReports,
+  updateCommentReportStatus,
+  deleteCommentReport,
 } from "@/services/api";
-import { AdminUserComment, AnnouncementPriority, Book, Chapter, GenreSlug, BookRequest, User, Review } from "@/types";
+import {
+  AdminUserComment,
+  AnnouncementPriority,
+  Book,
+  Chapter,
+  CommentReport,
+  CommentReportStatus,
+  GenreSlug,
+  BookRequest,
+  User,
+  Review,
+} from "@/types";
 import { CustomSelect } from "@/components/ui/CustomSelect";
 
 export default function AdminDashboardPage() {
@@ -79,7 +94,7 @@ export default function AdminDashboardPage() {
   const isAdmin = user?.role === "admin";
   const queryClient = useQueryClient();
 
-  const [tab, setTab] = useState<"overview" | "books" | "editor" | "requests" | "users" | "announcements">("overview");
+  const [tab, setTab] = useState<"overview" | "books" | "editor" | "requests" | "users" | "announcements" | "reports">("overview");
   const { data: books = [] } = useQuery({ queryKey: ["books-all"], queryFn: getAllBooks, enabled: isAdmin });
   const { data: users = [], refetch: refetchUsers, isFetching: isFetchingUsers } = useQuery({
     queryKey: ["users"],
@@ -96,6 +111,12 @@ export default function AdminDashboardPage() {
     queryFn: getAnnouncements,
     enabled: isAdmin,
   });
+  const { data: commentReports = [] } = useQuery({
+    queryKey: ["admin-comment-reports"],
+    queryFn: getAdminCommentReports,
+    enabled: isAdmin,
+  });
+  const openReportsCount = commentReports.filter((r) => r.status === "open").length;
   const { data: analytics } = useQuery({
     queryKey: ["admin-analytics"],
     queryFn: getAdminAnalytics,
@@ -118,7 +139,7 @@ export default function AdminDashboardPage() {
     setMounted(true);
     if (typeof window !== "undefined") {
       const p = new URLSearchParams(window.location.search).get("tab");
-      if (p === "books" || p === "editor" || p === "requests" || p === "users" || p === "overview" || p === "announcements") {
+      if (p === "books" || p === "editor" || p === "requests" || p === "users" || p === "overview" || p === "announcements" || p === "reports") {
         setTab(p);
       }
     }
@@ -357,6 +378,42 @@ export default function AdminDashboardPage() {
     onError,
   });
 
+  const updateReportStatusMutation = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: CommentReportStatus }) =>
+      updateCommentReportStatus(id, status),
+    onSuccess: (_res, vars) => {
+      queryClient.invalidateQueries({ queryKey: ["admin-comment-reports"] });
+      setFlash({ kind: "ok", text: `Report marked as ${vars.status}.` });
+    },
+    onError,
+  });
+
+  const deleteReportMutation = useMutation({
+    mutationFn: (id: string) => deleteCommentReport(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin-comment-reports"] });
+      setFlash({ kind: "ok", text: "Report entry removed." });
+    },
+    onError,
+  });
+
+  const deleteReportedCommentMutation = useMutation({
+    mutationFn: async (report: CommentReport) => {
+      try {
+        await deleteComment(report.targetType, report.targetId, report.commentId);
+      } catch {
+        // Comment may have already been removed; still resolve the report
+      }
+      return updateCommentReportStatus(report.id, "resolved");
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin-comment-reports"] });
+      queryClient.invalidateQueries({ queryKey: ["comments"] });
+      setFlash({ kind: "ok", text: "Reported comment removed and report resolved." });
+    },
+    onError,
+  });
+
   const resetBookForm = () => {
     setEditingBookId(null);
     setBookTitle("");
@@ -493,6 +550,7 @@ export default function AdminDashboardPage() {
               { id: "requests", label: "Requests", badge: pendingRequestsCount },
               { id: "users", label: "Users" },
               { id: "announcements", label: "Announcements" },
+              { id: "reports", label: "Reports", badge: openReportsCount },
             ] as const
           ).map((item) => (
             <button
@@ -1367,6 +1425,173 @@ export default function AdminDashboardPage() {
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* TAB: COMMENT REPORTS */}
+      {tab === "reports" && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-serif text-xl font-bold flex items-center gap-2">
+                <Flag className="h-5 w-5 text-amber-600" />
+                Comment Moderation Reports ({openReportsCount} open)
+              </h2>
+              <p className="text-xs text-text-muted">
+                Review comments flagged by readers, jump to context, warn or ban authors, or remove offending comments.
+              </p>
+            </div>
+          </div>
+
+          {commentReports.length === 0 ? (
+            <div className="rounded-3xl border border-dashed border-border p-12 text-center space-y-2">
+              <Flag className="mx-auto h-10 w-10 text-text-muted opacity-40" />
+              <p className="text-sm text-text-muted">No reported comments yet. The salon discussion is calm.</p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {commentReports.map((r) => (
+                <div key={r.id} className="rounded-3xl border border-border bg-surface p-5 space-y-3 shadow-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${
+                          r.status === "open"
+                            ? "bg-amber-500/20 text-amber-800 dark:text-amber-300"
+                            : r.status === "resolved"
+                            ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
+                            : "bg-surface-soft text-text-muted"
+                        }`}
+                      >
+                        {r.status}
+                      </span>
+                      <span className="rounded-full border border-border bg-surface-soft/70 px-2.5 py-0.5 text-[11px] font-semibold capitalize">
+                        {r.reason.replace("_", " ")}
+                      </span>
+                      {r.targetLabel && (
+                        <span className="text-xs text-text-muted">in {r.targetLabel}</span>
+                      )}
+                    </div>
+                    <span className="text-[11px] text-text-muted">
+                      {new Date(r.createdAt).toLocaleString()}
+                    </span>
+                  </div>
+
+                  <div className="rounded-2xl border border-border/70 bg-surface-soft/45 p-3 space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-text">
+                        Author: {r.commentAuthorName}
+                      </span>
+                      <span className="text-text-muted">
+                        Reported by {r.reporterName}
+                      </span>
+                    </div>
+                    <p className="text-sm italic text-text-main">&ldquo;{r.commentExcerpt}&rdquo;</p>
+                    {r.details && (
+                      <p className="text-xs text-text-muted pt-1 border-t border-border/50">
+                        Reporter note: {r.details}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {r.targetHref && (
+                        <Link
+                          href={r.targetHref}
+                          className="btn btn-ghost btn-sm rounded-full text-xs"
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                          View Comment
+                        </Link>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (window.confirm(`Delete this comment by ${r.commentAuthorName}?`)) {
+                            deleteReportedCommentMutation.mutate(r);
+                          }
+                        }}
+                        disabled={deleteReportedCommentMutation.isPending}
+                        className="btn btn-sm rounded-full bg-danger/15 text-danger hover:bg-danger/25 text-xs"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Delete Comment
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (window.confirm(`Issue a formal warning to ${r.commentAuthorName}?`)) {
+                            warnUserMutation.mutate(r.commentAuthorId);
+                          }
+                        }}
+                        disabled={warnUserMutation.isPending}
+                        className="btn btn-sm rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-300 hover:bg-amber-500/25 text-xs"
+                      >
+                        <AlertTriangle className="h-3.5 w-3.5" />
+                        Warn Author
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (window.confirm(`Ban ${r.commentAuthorName} from commenting?`)) {
+                            banUserMutation.mutate({ userId: r.commentAuthorId, isBanned: true });
+                          }
+                        }}
+                        disabled={banUserMutation.isPending}
+                        className="btn btn-sm rounded-full bg-danger/10 text-danger hover:bg-danger/20 text-xs"
+                      >
+                        <Ban className="h-3.5 w-3.5" />
+                        Ban Author
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      {r.status === "open" ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => updateReportStatusMutation.mutate({ id: r.id, status: "resolved" })}
+                            className="btn btn-ghost btn-sm text-xs"
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                            Resolve
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => updateReportStatusMutation.mutate({ id: r.id, status: "dismissed" })}
+                            className="btn btn-ghost btn-sm text-xs"
+                          >
+                            Dismiss
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => updateReportStatusMutation.mutate({ id: r.id, status: "open" })}
+                          className="btn btn-ghost btn-sm text-xs"
+                        >
+                          Reopen
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (window.confirm("Remove this report entry?")) {
+                            deleteReportMutation.mutate(r.id);
+                          }
+                        }}
+                        title="Remove report entry"
+                        className="p-1.5 rounded-lg text-text-muted hover:text-danger hover:bg-danger/10"
+                      >
+                        <XCircle className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

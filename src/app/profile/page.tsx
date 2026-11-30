@@ -847,16 +847,21 @@ function ProfileContent() {
             <h2 className="font-serif text-lg font-bold flex items-center gap-2">
               <Bell className="h-4 w-4 text-primary" /> Notifications ({unreadCount} unread)
             </h2>
-            {unreadCount > 0 && (
-              <button
-                type="button"
-                onClick={() => markReadMutation.mutate(undefined)}
-                disabled={markReadMutation.isPending}
-                className="btn btn-ghost btn-sm text-xs inline-flex items-center gap-1.5"
-              >
-                <CheckCheck className="h-3.5 w-3.5" /> Mark all as read
-              </button>
-            )}
+            <div className="flex items-center gap-2">
+              <Link href="/announcements" className="btn btn-ghost btn-sm text-xs">
+                Announcements →
+              </Link>
+              {unreadCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => markReadMutation.mutate(undefined)}
+                  disabled={markReadMutation.isPending}
+                  className="btn btn-ghost btn-sm text-xs inline-flex items-center gap-1.5"
+                >
+                  <CheckCheck className="h-3.5 w-3.5" /> Mark all as read
+                </button>
+              )}
+            </div>
           </div>
 
           {!notifData?.notifications.length ? (
@@ -865,7 +870,16 @@ function ProfileContent() {
             </p>
           ) : (
             <div className="space-y-2.5">
-              {notifData.notifications.map((n) => (
+              {notifData.notifications.map((n) => {
+                const resolvedHref =
+                  n.href &&
+                  (n.type === "reply" || n.type === "mention") &&
+                  !n.href.includes("#comment-")
+                    ? n.href.includes("/chapter/")
+                      ? `${n.href}#comments-section`
+                      : `${n.href}${n.href.includes("?") ? "&" : "?"}tab=comments#comments-section`
+                    : n.href;
+                return (
                 <div
                   key={n.id}
                   onClick={() => {
@@ -898,9 +912,10 @@ function ProfileContent() {
                     </span>
                   </div>
                   <p className="text-xs text-text-muted leading-relaxed">{n.message}</p>
-                  {n.href && (
+                  {resolvedHref && (
                     <Link
-                      href={n.href}
+                      href={resolvedHref}
+                      scroll={false}
                       onClick={() => {
                         if (!n.read) markReadMutation.mutate(n.id);
                       }}
@@ -910,7 +925,8 @@ function ProfileContent() {
                     </Link>
                   )}
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

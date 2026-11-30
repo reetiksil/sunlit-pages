@@ -25,6 +25,12 @@ import {
   listAnnouncements,
   updateAnnouncement,
 } from "@/lib/server/announcements";
+import {
+  createCommentReport,
+  deleteCommentReport,
+  listCommentReports,
+  updateCommentReportStatus,
+} from "@/lib/server/commentReports";
 
 const tempDir = path.join(os.tmpdir(), `sunlit-engagement-test-${Date.now()}`);
 
@@ -369,5 +375,47 @@ describe("Engagement Store (Comments, Likes/Dislikes, Concurrency & Rate Limits)
 
     expect(await deleteAnnouncement(a1.id)).toBe(true);
     expect(await listAnnouncements()).toHaveLength(0);
+  });
+
+  it("creates comment reports, blocks duplicates per reporter, updates status, and deletes reports", async () => {
+    const created = await createCommentReport({
+      commentId: "cmt-101",
+      targetType: "chapter",
+      targetId: "ch-1",
+      commentAuthorId: "user-author",
+      commentAuthorName: "Reader One",
+      commentExcerpt: "Spoiler alert near the ending",
+      reporterId: "user-reporter",
+      reporterName: "Reader Two",
+      reason: "spoilers",
+      details: "Needs spoiler warning",
+    });
+
+    expect(created.status).toBe("open");
+    expect(created.reason).toBe("spoilers");
+
+    await expect(
+      createCommentReport({
+        commentId: "cmt-101",
+        targetType: "chapter",
+        targetId: "ch-1",
+        commentAuthorId: "user-author",
+        commentAuthorName: "Reader One",
+        commentExcerpt: "Spoiler alert near the ending",
+        reporterId: "user-reporter",
+        reporterName: "Reader Two",
+        reason: "spam",
+      })
+    ).rejects.toThrow("You have already reported this comment.");
+
+    const listed = await listCommentReports();
+    expect(listed).toHaveLength(1);
+    expect(listed[0].id).toBe(created.id);
+
+    const resolved = await updateCommentReportStatus(created.id, "resolved");
+    expect(resolved?.status).toBe("resolved");
+
+    expect(await deleteCommentReport(created.id)).toBe(true);
+    expect(await listCommentReports()).toHaveLength(0);
   });
 });

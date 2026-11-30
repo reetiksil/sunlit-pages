@@ -278,3 +278,24 @@ CREATE TABLE IF NOT EXISTS public.announcements (
 
 CREATE INDEX IF NOT EXISTS idx_announcements_pinned_created
   ON public.announcements (pinned DESC, created_at DESC);
+
+
+-- 12. Comment Moderation Reports
+CREATE TABLE IF NOT EXISTS public.comment_reports (
+  id TEXT PRIMARY KEY,
+  comment_id TEXT NOT NULL,
+  target_type TEXT NOT NULL CHECK (target_type IN ('book', 'chapter')),
+  target_id TEXT NOT NULL,
+  comment_author_id TEXT NOT NULL,
+  comment_author_name TEXT NOT NULL,
+  comment_excerpt TEXT NOT NULL,
+  reporter_id TEXT NOT NULL,
+  reporter_name TEXT NOT NULL,
+  reason TEXT NOT NULL CHECK (reason IN ('spam', 'harassment', 'spoilers', 'inappropriate', 'other')),
+  details TEXT,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved', 'dismissed')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_comment_reports_status_created
+  ON public.comment_reports (status, created_at DESC);
