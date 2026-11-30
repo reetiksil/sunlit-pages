@@ -3,12 +3,13 @@ import path from "path";
 import { randomUUID } from "crypto";
 import type {
   Comment,
+  CommentSortOption,
   CommentTargetType,
   ReactionSummary,
   ReactionTargetType,
   ReactionType,
 } from "@/types";
-import { dataDir } from "@/lib/server/users";
+import { dataDir, getUserAvatarsByIds } from "@/lib/server/users";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 
 interface StoredComment {
@@ -217,7 +218,8 @@ function summarizeReactionRows(
 
 function mapSupabaseComment(
   row: SupabaseCommentRow,
-  summary?: ReactionSummary
+  summary?: ReactionSummary,
+  avatarUrl?: string
 ): Comment {
   return {
     id: row.id,
@@ -226,6 +228,7 @@ function mapSupabaseComment(
     parentId: row.parent_id ?? null,
     userId: row.user_id,
     userName: row.user_name,
+    userAvatarUrl: avatarUrl || undefined,
     content: row.content,
     createdAt: row.created_at,
     likeCount: summary?.likeCount ?? 0,
@@ -383,25 +386,101 @@ export async function toggleReaction(
 /* COMMENTS (BOOKS & CHAPTERS)                                           */
 /* ===================================================================== */
 
+function sortCommentList(list: Comment[], sort: CommentSortOption): Comment[] {
+  const copy = [...list];
+  if (sort === "oldest") {
+    copy.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+    return copy;
+  }
+  if (sort === "top") {
+    copy.sort((a, b) => {
+      if (b.likeCount !== a.likeCount) return b.likeCount - a.likeCount;
+      const netA = a.likeCount - a.dislikeCount;
+      const netB = b.likeCount - b.dislikeCount;
+      if (netB !== netA) return netB - netA;
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    });
+    return copy;
+  }
+  copy.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  return copy;
+}
+
+function paginateThreadsWithReplies(
+  allComments: Comment[],
+  offset: number,
+  limit: number,
+  sort: CommentSortOption,
+  highlightId?: string
+): { comments: Comment[]; total: number; hasMore: boolean } {
+  const byId = new Map(allComments.map((c) => [c.id, c]));
+  const topLevel: Comment[] = [];
+  const repliesByParent = new Map<string, Comment[]>();
+
+  for (const c of allComments) {
+    if (c.parentId && byId.has(c.parentId)) {
+      const list = repliesByParent.get(c.parentId) ?? [];
+      list.push(c);
+      repliesByParent.set(c.parentId, list);
+    } else {
+      topLevel.push(c);
+    }
+  }
+
+  const sortedTop = sortCommentList(topLevel, sort);
+  const selectedTop = sortedTop.slice(offset, offset + limit);
+  const includedTopIds = new Set(selectedTop.map((c) => c.id));
+
+  // Ensure a highlighted notification target (and its parent thread if reply) is always included
+  if (highlightId) {
+    const target = byId.get(highlightId);
+    if (target) {
+      const rootId = target.parentId && byId.has(target.parentId) ? target.parentId : target.id;
+      if (!includedTopIds.has(rootId)) {
+        const rootComment = byId.get(rootId);
+        if (rootComment) {
+          selectedTop.push(rootComment);
+          includedTopIds.add(rootId);
+        }
+      }
+    }
+  }
+
+  const result: Comment[] = [];
+  for (const top of selectedTop) {
+    result.push(top);
+    const replies = repliesByParent.get(top.id);
+    if (replies && replies.length > 0) {
+      result.push(...replies);
+    }
+  }
+
+  const hasMore = offset + Math.min(limit, sortedTop.length - offset) < sortedTop.length;
+  return {
+    comments: result,
+    total: sortedTop.length,
+    hasMore,
+  };
+}
+
 export async function listComments(
   targetType: CommentTargetType,
   targetId: string,
   currentUserId?: string | null,
-  options?: { limit?: number; offset?: number }
+  options?: { limit?: number; offset?: number; sort?: CommentSortOption; highlightId?: string }
 ): Promise<{ comments: Comment[]; total: number; hasMore: boolean }> {
   const limit = Math.min(Math.max(options?.limit ?? 25, 1), 100);
   const offset = Math.max(options?.offset ?? 0, 0);
+  const sort: CommentSortOption = options?.sort ?? "newest";
+  const highlightId = options?.highlightId?.trim() || undefined;
 
   if (supabaseAdmin) {
-    const { data, count, error } = await supabaseAdmin
+    const { data, error } = await supabaseAdmin
       .from("comments")
-      .select("id, target_type, target_id, parent_id, user_id, user_name, content, created_at", {
-        count: "exact",
-      })
+      .select("id, target_type, target_id, parent_id, user_id, user_name, content, created_at")
       .eq("target_type", targetType)
       .eq("target_id", targetId)
-      .order("created_at", { ascending: false })
-      .range(offset, offset + limit - 1);
+      .order("created_at", { ascending: false });
 
     if (error) {
       console.error("[Supabase] listComments error:", error.message);
@@ -409,38 +488,32 @@ export async function listComments(
     }
 
     const rows = (data ?? []) as SupabaseCommentRow[];
-    const summaries = await getReactionSummaries(
-      "comment",
-      rows.map((r) => r.id),
-      currentUserId
-    );
-    const total = count ?? rows.length;
-    return {
-      comments: rows.map((r) => mapSupabaseComment(r, summaries[r.id])),
-      total,
-      hasMore: offset + rows.length < total,
-    };
+    const [summaries, avatars] = await Promise.all([
+      getReactionSummaries(
+        "comment",
+        rows.map((r) => r.id),
+        currentUserId
+      ),
+      getUserAvatarsByIds(rows.map((r) => r.user_id)),
+    ]);
+    const mapped = rows.map((r) => mapSupabaseComment(r, summaries[r.id], avatars[r.user_id]));
+    return paginateThreadsWithReplies(mapped, offset, limit, sort, highlightId);
   }
 
   const s = await load();
   const key = targetKey(targetType, targetId);
   const stored = s.comments[key] ?? [];
-  const total = stored.length;
-
-  const slice = stored.slice(offset, offset + limit);
-  const enriched: Comment[] = slice.map((c) => {
+  const avatars = await getUserAvatarsByIds(stored.map((c) => c.userId));
+  const allEnriched: Comment[] = stored.map((c) => {
     const summary = computeSummary(s.reactions[targetKey("comment", c.id)], currentUserId);
     return {
       ...c,
+      userAvatarUrl: avatars[c.userId] || undefined,
       ...summary,
     };
   });
 
-  return {
-    comments: enriched,
-    total,
-    hasMore: offset + slice.length < total,
-  };
+  return paginateThreadsWithReplies(allEnriched, offset, limit, sort, highlightId);
 }
 
 /**

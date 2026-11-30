@@ -41,6 +41,8 @@ import {
   MessageSquare,
   AlertTriangle,
   RefreshCw,
+  Megaphone,
+  Pin,
 } from "lucide-react";
 import { useAuthStore } from "@/stores/useAuthStore";
 import Link from "next/link";
@@ -63,8 +65,12 @@ import {
   getUserActivity,
   deleteComment,
   getAdminAnalytics,
+  getAnnouncements,
+  adminCreateAnnouncement,
+  adminUpdateAnnouncement,
+  adminDeleteAnnouncement,
 } from "@/services/api";
-import { AdminUserComment, Book, Chapter, GenreSlug, BookRequest, User, Review } from "@/types";
+import { AdminUserComment, AnnouncementPriority, Book, Chapter, GenreSlug, BookRequest, User, Review } from "@/types";
 import { CustomSelect } from "@/components/ui/CustomSelect";
 
 export default function AdminDashboardPage() {
@@ -73,7 +79,7 @@ export default function AdminDashboardPage() {
   const isAdmin = user?.role === "admin";
   const queryClient = useQueryClient();
 
-  const [tab, setTab] = useState<"overview" | "books" | "editor" | "requests" | "users">("overview");
+  const [tab, setTab] = useState<"overview" | "books" | "editor" | "requests" | "users" | "announcements">("overview");
   const { data: books = [] } = useQuery({ queryKey: ["books-all"], queryFn: getAllBooks, enabled: isAdmin });
   const { data: users = [], refetch: refetchUsers, isFetching: isFetchingUsers } = useQuery({
     queryKey: ["users"],
@@ -85,6 +91,11 @@ export default function AdminDashboardPage() {
   });
   const { data: requests = [] } = useQuery({ queryKey: ["admin-requests"], queryFn: getAdminRequests, enabled: isAdmin });
   const { data: genres = [] } = useQuery({ queryKey: ["genres"], queryFn: getGenres });
+  const { data: announcements = [] } = useQuery({
+    queryKey: ["announcements"],
+    queryFn: getAnnouncements,
+    enabled: isAdmin,
+  });
   const { data: analytics } = useQuery({
     queryKey: ["admin-analytics"],
     queryFn: getAdminAnalytics,
@@ -95,6 +106,11 @@ export default function AdminDashboardPage() {
   const [search, setSearch] = useState("");
   const [flash, setFlash] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
+  const [annTitle, setAnnTitle] = useState("");
+  const [annMessage, setAnnMessage] = useState("");
+  const [annPriority, setAnnPriority] = useState<AnnouncementPriority>("info");
+  const [annPinned, setAnnPinned] = useState(true);
+
   // User Profile Modal State
   const [selectedUserForProfile, setSelectedUserForProfile] = useState<User | null>(null);
   const [mounted, setMounted] = useState(false);
@@ -102,7 +118,7 @@ export default function AdminDashboardPage() {
     setMounted(true);
     if (typeof window !== "undefined") {
       const p = new URLSearchParams(window.location.search).get("tab");
-      if (p === "books" || p === "editor" || p === "requests" || p === "users" || p === "overview") {
+      if (p === "books" || p === "editor" || p === "requests" || p === "users" || p === "overview" || p === "announcements") {
         setTab(p);
       }
     }
@@ -304,6 +320,43 @@ export default function AdminDashboardPage() {
     onError,
   });
 
+  const createAnnouncementMutation = useMutation({
+    mutationFn: () =>
+      adminCreateAnnouncement({
+        title: annTitle,
+        message: annMessage,
+        priority: annPriority,
+        pinned: annPinned,
+      }),
+    onSuccess: () => {
+      setAnnTitle("");
+      setAnnMessage("");
+      setAnnPriority("info");
+      setAnnPinned(true);
+      queryClient.invalidateQueries({ queryKey: ["announcements"] });
+      setFlash({ kind: "ok", text: "Announcement published to home page." });
+    },
+    onError,
+  });
+
+  const toggleAnnouncementPinMutation = useMutation({
+    mutationFn: ({ id, pinned }: { id: string; pinned: boolean }) =>
+      adminUpdateAnnouncement(id, { pinned }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["announcements"] });
+    },
+    onError,
+  });
+
+  const deleteAnnouncementMutation = useMutation({
+    mutationFn: (id: string) => adminDeleteAnnouncement(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["announcements"] });
+      setFlash({ kind: "ok", text: "Announcement deleted." });
+    },
+    onError,
+  });
+
   const resetBookForm = () => {
     setEditingBookId(null);
     setBookTitle("");
@@ -439,6 +492,7 @@ export default function AdminDashboardPage() {
               { id: "editor", label: "Chapter Studio" },
               { id: "requests", label: "Requests", badge: pendingRequestsCount },
               { id: "users", label: "Users" },
+              { id: "announcements", label: "Announcements" },
             ] as const
           ).map((item) => (
             <button
@@ -1125,30 +1179,44 @@ export default function AdminDashboardPage() {
           <div className="divide-y divide-border/60">
             {users.map((u) => (
               <div key={u.id} className="flex flex-wrap items-center justify-between py-3.5 text-sm gap-3">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="font-semibold text-text">{u.name}</p>
-                    {u.isVerified ? (
-                      <span className="rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
-                        Verified
-                      </span>
-                    ) : (
-                      <span className="rounded-full bg-surface-soft border border-border px-2 py-0.5 text-[10px] font-medium text-text-muted">
-                        Unverified
-                      </span>
-                    )}
-                    {(u.warnings ?? 0) > 0 && (
-                      <span className="rounded-full bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-300">
-                        Warnings: {u.warnings}/3
-                      </span>
-                    )}
-                    {u.isBanned && (
-                      <span className="rounded-full bg-danger/20 border border-danger/40 px-2 py-0.5 text-[10px] font-bold text-danger">
-                        Banned
-                      </span>
-                    )}
+                <div className="flex items-center gap-3 min-w-0">
+                  {u.avatarUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={u.avatarUrl}
+                      alt={u.name}
+                      className="h-9 w-9 rounded-full object-cover border border-border shrink-0"
+                    />
+                  ) : (
+                    <span className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-primary/15 text-primary font-serif font-bold text-sm shrink-0">
+                      {u.name.charAt(0).toUpperCase()}
+                    </span>
+                  )}
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="font-semibold text-text">{u.name}</p>
+                      {u.isVerified ? (
+                        <span className="rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                          Verified
+                        </span>
+                      ) : (
+                        <span className="rounded-full bg-surface-soft border border-border px-2 py-0.5 text-[10px] font-medium text-text-muted">
+                          Unverified
+                        </span>
+                      )}
+                      {(u.warnings ?? 0) > 0 && (
+                        <span className="rounded-full bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-300">
+                          Warnings: {u.warnings}/3
+                        </span>
+                      )}
+                      {u.isBanned && (
+                        <span className="rounded-full bg-danger/20 border border-danger/40 px-2 py-0.5 text-[10px] font-bold text-danger">
+                          Banned
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-text-muted">{u.email}</p>
                   </div>
-                  <p className="text-xs text-text-muted">{u.email}</p>
                 </div>
                 <div className="flex items-center gap-2">
                   <span
@@ -1168,6 +1236,136 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* Announcements Tab */}
+      {tab === "announcements" && (
+        <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              createAnnouncementMutation.mutate();
+            }}
+            className="card p-6 space-y-4 border border-border lg:col-span-5 h-fit"
+          >
+            <h2 className="font-serif text-xl font-bold flex items-center gap-2">
+              <Megaphone className="h-5 w-5 text-primary" /> Post Announcement
+            </h2>
+            <div className="field">
+              <label className="label">Title *</label>
+              <input
+                type="text"
+                required
+                minLength={2}
+                maxLength={120}
+                value={annTitle}
+                onChange={(e) => setAnnTitle(e.target.value)}
+                placeholder="e.g. Scheduled Maintenance or New Anthology"
+                className="input"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="field">
+                <label className="label">Priority</label>
+                <select
+                  value={annPriority}
+                  onChange={(e) => setAnnPriority(e.target.value as AnnouncementPriority)}
+                  className="input text-xs"
+                >
+                  <option value="info">Info / General</option>
+                  <option value="important">Important</option>
+                  <option value="maintenance">Maintenance</option>
+                </select>
+              </div>
+              <div className="field justify-end">
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-text cursor-pointer py-2.5">
+                  <input
+                    type="checkbox"
+                    checked={annPinned}
+                    onChange={(e) => setAnnPinned(e.target.checked)}
+                    className="h-4 w-4 rounded accent-primary"
+                  />
+                  Pin to top
+                </label>
+              </div>
+            </div>
+            <div className="field">
+              <label className="label">Announcement Message *</label>
+              <textarea
+                rows={4}
+                required
+                minLength={4}
+                maxLength={2000}
+                value={annMessage}
+                onChange={(e) => setAnnMessage(e.target.value)}
+                placeholder="Write an important announcement visible on the home page…"
+                className="input py-2.5 h-auto resize-y text-sm"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={createAnnouncementMutation.isPending}
+              className="btn btn-primary w-full"
+            >
+              {createAnnouncementMutation.isPending ? "Publishing…" : "Publish Announcement"}
+            </button>
+          </form>
+
+          <div className="card p-6 space-y-4 border border-border lg:col-span-7">
+            <h2 className="font-serif text-xl font-bold">Published Announcements ({announcements.length})</h2>
+            {announcements.length === 0 ? (
+              <p className="text-xs text-text-muted italic py-8 text-center">
+                No announcements published yet.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {announcements.map((ann) => (
+                  <div
+                    key={ann.id}
+                    className="rounded-2xl border border-border bg-surface-soft/30 p-4 space-y-2"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {ann.pinned && <Pin className="h-3.5 w-3.5 text-primary shrink-0" />}
+                        <h3 className="font-serif font-bold text-sm text-text truncate">{ann.title}</h3>
+                        <span className="rounded-full bg-surface-soft px-2 py-0.5 text-[10px] font-bold uppercase">
+                          {ann.priority}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            toggleAnnouncementPinMutation.mutate({ id: ann.id, pinned: !ann.pinned })
+                          }
+                          className="btn btn-ghost btn-sm text-xs"
+                        >
+                          {ann.pinned ? "Unpin" : "Pin"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (window.confirm("Remove this announcement?")) {
+                              deleteAnnouncementMutation.mutate(ann.id);
+                            }
+                          }}
+                          className="p-1.5 rounded-lg text-danger hover:bg-danger/10"
+                          title="Delete announcement"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                    <p className="text-xs text-text-muted whitespace-pre-line">{ann.message}</p>
+                    <p className="text-[11px] text-text-muted">
+                      Posted by {ann.authorName} · {new Date(ann.createdAt).toLocaleString()}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}

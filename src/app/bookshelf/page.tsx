@@ -136,21 +136,41 @@ export default function BookshelfPage() {
         </div>
       ) : viewMode === "grid" ? (
         <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
-          {booksInTab.map((book) => (
-            <BookCard key={book.id} book={book} />
-          ))}
+          {booksInTab.map((book) => {
+            const prog = progress[book.id];
+            const totalCh = Math.max(prog?.totalChapters || book.chapterCount || 1, 1);
+            const pct = prog ? Math.min(100, Math.round((prog.lastChapter / totalCh) * 100)) : 0;
+            return (
+              <div key={book.id} className="space-y-1.5">
+                <BookCard book={book} />
+                {prog && (
+                  <div className="px-2 space-y-1">
+                    <div className="flex items-center justify-between text-[11px] text-text-muted">
+                      <span>Ch. {prog.lastChapter}/{totalCh}</span>
+                      <span className="font-semibold text-text">{pct}%</span>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-soft">
+                      <div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       ) : (
         <div className="space-y-3">
           {booksInTab.map((book) => {
             const prog = progress[book.id];
+            const totalCh = Math.max(prog?.totalChapters || book.chapterCount || 1, 1);
+            const pct = prog ? Math.min(100, Math.round((prog.lastChapter / totalCh) * 100)) : 0;
             return (
               <Link
                 key={book.id}
-                href={`/book/${book.slug}`}
+                href={prog ? `/book/${book.slug}/chapter/${prog.lastChapter}` : `/book/${book.slug}`}
                 className="flex items-center justify-between gap-4 rounded-2xl border border-border bg-surface p-4 shadow-calm hover:bg-surface-soft"
               >
-                <div className="flex items-center gap-4">
+                <div className="flex items-center gap-4 min-w-0 flex-1">
                   <div className="w-14 shrink-0">
                     <SvgCover
                       title={book.title}
@@ -159,18 +179,23 @@ export default function BookshelfPage() {
                       coverImageUrl={book.coverImageUrl}
                     />
                   </div>
-                  <div>
-                    <h3 className="font-serif text-base font-semibold text-text">{book.title}</h3>
+                  <div className="min-w-0 flex-1 max-w-md space-y-1">
+                    <h3 className="font-serif text-base font-semibold text-text truncate">{book.title}</h3>
                     <p className="text-xs text-text-muted">{book.author}</p>
-                    <p className="mt-1 text-xs text-text-muted">
+                    <p className="text-xs text-text-muted">
                       {prog
-                        ? `Last read Chapter ${prog.lastChapter} of ${book.chapterCount}`
+                        ? `Chapter ${prog.lastChapter} of ${totalCh} (${pct}%)`
                         : `${book.chapterCount} chapters`}
                     </p>
+                    {prog && (
+                      <div className="h-1.5 w-full max-w-[14rem] overflow-hidden rounded-full bg-surface-soft">
+                        <div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
+                      </div>
+                    )}
                   </div>
                 </div>
-                <span className="rounded-full bg-primary px-4 py-2 text-xs font-semibold text-primary-fg">
-                  Open
+                <span className="rounded-full bg-primary px-4 py-2 text-xs font-semibold text-primary-fg shrink-0">
+                  {prog ? "Continue" : "Open"}
                 </span>
               </Link>
             );

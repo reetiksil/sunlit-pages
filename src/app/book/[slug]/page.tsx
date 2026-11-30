@@ -21,6 +21,7 @@ import {
   CalendarDays,
   User as UserIcon,
   Lock,
+  ThumbsUp,
 } from "lucide-react";
 import {
   getBook,
@@ -48,6 +49,27 @@ export default function BookDetailPage() {
   const { shelf, progress, setShelfCategory } = useBookshelfStore();
 
   const [activeTab, setActiveTab] = useState<"chapters" | "about" | "reviews" | "comments">("chapters");
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const syncTabFromUrl = () => {
+      const sp = new URLSearchParams(window.location.search);
+      const tabParam = sp.get("tab");
+      const commentParam = sp.get("comment");
+      if (tabParam === "comments" || commentParam || window.location.hash.startsWith("#comment-")) {
+        setActiveTab("comments");
+      } else if (tabParam === "reviews") {
+        setActiveTab("reviews");
+      } else if (tabParam === "about") {
+        setActiveTab("about");
+      } else if (tabParam === "chapters") {
+        setActiveTab("chapters");
+      }
+    };
+    syncTabFromUrl();
+    window.addEventListener("hashchange", syncTabFromUrl);
+    return () => window.removeEventListener("hashchange", syncTabFromUrl);
+  }, []);
   const [expandedDesc, setExpandedDesc] = useState(false);
   const [chapterSearch, setChapterSearch] = useState("");
   const [sortAsc, setSortAsc] = useState(true);
@@ -293,6 +315,8 @@ export default function BookDetailPage() {
             </Link>
 
             <BookshelfSelector value={currentShelf ?? null} onChange={(c) => setShelfCategory(book.id, c)} />
+
+            <ReactionButtons targetType="book" targetId={book.id} fetchOnMount size="md" />
           </div>
         </div>
       </section>
@@ -352,7 +376,7 @@ export default function BookDetailPage() {
                   <Link
                     key={ch.id}
                     href={`/book/${book.slug}/chapter/${ch.number}`}
-                    className="flex items-center justify-between rounded-2xl border border-border bg-bg/60 p-4 hover:bg-surface-soft"
+                    className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-bg/60 p-4 hover:bg-surface-soft"
                   >
                     <div className="min-w-0">
                       <p className="truncate font-serif text-sm font-semibold text-text">
@@ -360,15 +384,24 @@ export default function BookDetailPage() {
                       </p>
                       <p className="text-xs text-text-muted">{ch.wordCount} words</p>
                     </div>
-                    {isRead && (
+                    <div className="flex items-center gap-2 shrink-0">
                       <span
-                        title="Read"
-                        className="inline-flex items-center gap-1 rounded-full bg-accent-mint/30 px-2.5 py-1 text-[11px] font-semibold text-text"
+                        title={`${ch.likeCount ?? 0} likes`}
+                        className="inline-flex items-center gap-1 rounded-full bg-surface-soft px-2.5 py-1 text-[11px] font-medium text-text-muted"
                       >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        Read
+                        <ThumbsUp className="h-3 w-3 text-primary" />
+                        {ch.likeCount ?? 0}
                       </span>
-                    )}
+                      {isRead && (
+                        <span
+                          title="Read"
+                          className="inline-flex items-center gap-1 rounded-full bg-accent-mint/30 px-2.5 py-1 text-[11px] font-semibold text-text"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          Read
+                        </span>
+                      )}
+                    </div>
                   </Link>
                 );
               })}
@@ -681,6 +714,14 @@ export default function BookDetailPage() {
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
+                          {r.userAvatarUrl && (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={r.userAvatarUrl}
+                              alt={r.userName}
+                              className="h-6 w-6 rounded-full object-cover border border-border shrink-0"
+                            />
+                          )}
                           <span className="font-semibold text-xs text-text">{r.userName || "Quiet Reader"}</span>
                           <span className="text-[11px] text-text-muted">·</span>
                           <div className="flex items-center">

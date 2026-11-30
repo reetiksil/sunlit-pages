@@ -211,18 +211,28 @@ export async function verifyOtpCode(
   return { ok: true };
 }
 
+export function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 /**
  * Shared email dispatcher using configured SMTP, Resend, or local fallback.
  */
-async function dispatchEmail(opts: {
+export async function dispatchEmail(opts: {
   to: string;
   subject: string;
   text: string;
   html: string;
+  replyTo?: string;
   localSummary: string;
   logEntry: Record<string, unknown>;
 }): Promise<EmailDispatchResult> {
-  const { to, subject, text, html, localSummary, logEntry } = opts;
+  const { to, subject, text, html, replyTo, localSummary, logEntry } = opts;
 
   // 1. Universal SMTP configuration (e.g. Gmail SMTP, SendGrid, Amazon SES)
   const smtpHost = process.env.SMTP_HOST?.trim();
@@ -248,6 +258,7 @@ async function dispatchEmail(opts: {
       await transporter.sendMail({
         from: process.env.EMAIL_FROM || `"Sunlit Pages" <${smtpUser}>`,
         to,
+        ...(replyTo ? { replyTo } : {}),
         subject,
         text,
         html,
@@ -279,6 +290,7 @@ async function dispatchEmail(opts: {
         body: JSON.stringify({
           from: process.env.EMAIL_FROM || "Sunlit Pages <onboarding@resend.dev>",
           to: [to],
+          ...(replyTo ? { reply_to: replyTo } : {}),
           subject,
           text,
           html,
@@ -367,15 +379,6 @@ export async function sendOtpEmail(
     localSummary: code,
     logEntry: { purpose, code },
   });
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
 }
 
 /**

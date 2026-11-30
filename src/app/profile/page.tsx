@@ -49,6 +49,7 @@ function ProfileContent() {
   const [editingProfile, setEditingProfile] = useState(false);
   const [editName, setEditName] = useState("");
   const [editBio, setEditBio] = useState("");
+  const [editAvatarUrl, setEditAvatarUrl] = useState("");
   const [profileMsg, setProfileMsg] = useState<string | null>(null);
 
   const [replyingComment, setReplyingComment] = useState<AdminUserComment | null>(null);
@@ -90,16 +91,56 @@ function ProfileContent() {
     if (profileData?.user) {
       setEditName(profileData.user.name);
       setEditBio(profileData.user.bio ?? "");
+      setEditAvatarUrl(profileData.user.avatarUrl ?? "");
     }
   }, [profileData?.user]);
 
+  const handleAvatarFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setProfileMsg("Please choose an image file (PNG, JPG, WebP, or GIF).");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setProfileMsg("Please select an image smaller than 5MB.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== "string") return;
+      const img = new window.Image();
+      img.onload = () => {
+        const maxSize = 256;
+        const scale = Math.min(1, maxSize / Math.max(img.width || maxSize, img.height || maxSize));
+        const width = Math.max(1, Math.round(img.width * scale));
+        const height = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, width, height);
+          const dataUrl = canvas.toDataURL("image/webp", 0.85);
+          setEditAvatarUrl(dataUrl);
+          setProfileMsg(null);
+        }
+      };
+      img.onerror = () => setProfileMsg("Could not process this image file.");
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  };
+
   const updateMutation = useMutation({
-    mutationFn: () => updateUserProfile({ name: editName, bio: editBio }),
+    mutationFn: () => updateUserProfile({ name: editName, bio: editBio, avatarUrl: editAvatarUrl }),
     onSuccess: async () => {
       setEditingProfile(false);
       setProfileMsg("Profile updated successfully.");
       await refreshAuth();
       queryClient.invalidateQueries({ queryKey: ["user-profile"] });
+      queryClient.invalidateQueries({ queryKey: ["comments"] });
+      queryClient.invalidateQueries({ queryKey: ["reviews"] });
     },
     onError: (e: unknown) => {
       setProfileMsg(e instanceof Error ? e.message : "Could not update profile.");
@@ -222,9 +263,18 @@ function ProfileContent() {
       {/* Header Identity Card */}
       <div className="card p-6 border border-border flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-4">
-          <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/20 text-primary font-serif text-2xl font-bold shrink-0">
-            {u.name.charAt(0).toUpperCase()}
-          </div>
+          {u.avatarUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={u.avatarUrl}
+              alt={u.name}
+              className="h-16 w-16 rounded-2xl object-cover border border-border shrink-0"
+            />
+          ) : (
+            <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/20 text-primary font-serif text-2xl font-bold shrink-0">
+              {u.name.charAt(0).toUpperCase()}
+            </div>
+          )}
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="font-serif text-2xl font-bold text-text">{u.name}</h1>
@@ -284,6 +334,52 @@ function ProfileContent() {
                 }}
                 className="space-y-4"
               >
+                <div className="field">
+                  <label className="label">Profile Picture</label>
+                  <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-border bg-surface-soft/40 p-3.5">
+                    {editAvatarUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={editAvatarUrl}
+                        alt="Avatar preview"
+                        className="h-14 w-14 rounded-2xl object-cover border border-border shrink-0"
+                      />
+                    ) : (
+                      <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/20 text-primary font-serif text-xl font-bold shrink-0">
+                        {(editName || u.name).charAt(0).toUpperCase()}
+                      </div>
+                    )}
+                    <div className="flex-1 min-w-[200px] space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="btn btn-ghost btn-sm text-xs cursor-pointer">
+                          Upload Image
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp,image/gif"
+                            onChange={handleAvatarFileChange}
+                            className="sr-only"
+                          />
+                        </label>
+                        {editAvatarUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setEditAvatarUrl("")}
+                            className="btn btn-ghost btn-sm text-xs text-danger"
+                          >
+                            Remove Photo
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        type="url"
+                        value={editAvatarUrl.startsWith("data:") ? "" : editAvatarUrl}
+                        onChange={(e) => setEditAvatarUrl(e.target.value)}
+                        placeholder="…or paste an https:// image URL"
+                        className="input h-9 text-xs"
+                      />
+                    </div>
+                  </div>
+                </div>
                 <div className="field">
                   <label className="label">User Name</label>
                   <input
@@ -474,9 +570,11 @@ function ProfileContent() {
                 const b = allBooks.find((item) => item.id === id);
                 if (!b) return null;
                 const prog = progress[b.id];
+                const totalCh = Math.max(prog?.totalChapters || b.chapterCount || 1, 1);
+                const pct = prog ? Math.min(100, Math.round((prog.lastChapter / totalCh) * 100)) : 0;
                 return (
-                  <div key={b.id} className="flex items-center justify-between py-3 gap-3">
-                    <div className="min-w-0">
+                  <div key={b.id} className="flex flex-wrap items-center justify-between py-3.5 gap-3">
+                    <div className="min-w-0 flex-1 space-y-1.5">
                       <Link
                         href={`/book/${b.slug}`}
                         className="font-serif font-semibold text-sm text-text hover:text-primary truncate block"
@@ -485,11 +583,21 @@ function ProfileContent() {
                       </Link>
                       <p className="text-xs text-text-muted capitalize">
                         {shelf[id].replace(/-/g, " ")}
-                        {prog ? ` · Chapter ${prog.lastChapter} of ${b.chapterCount}` : ""}
+                        {prog
+                          ? ` · Chapter ${prog.lastChapter} of ${totalCh} (${pct}% · ${prog.readChapters.length}/${totalCh} read)`
+                          : ` · ${b.chapterCount} chapters (Not started)`}
                       </p>
+                      {prog && (
+                        <div className="h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-surface-soft">
+                          <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${pct}%` }} />
+                        </div>
+                      )}
                     </div>
-                    <Link href={`/book/${b.slug}`} className="btn btn-ghost btn-sm text-xs shrink-0">
-                      Open
+                    <Link
+                      href={prog ? `/book/${b.slug}/chapter/${prog.lastChapter}` : `/book/${b.slug}`}
+                      className="btn btn-ghost btn-sm text-xs shrink-0"
+                    >
+                      {prog ? "Continue" : "Open"}
                     </Link>
                   </div>
                 );

@@ -1,12 +1,15 @@
 import { GENRES } from "@/data/seed";
 import {
   AdminUserComment,
+  Announcement,
+  AnnouncementPriority,
   AppNotification,
   Book,
   BookFilterParams,
   BookRequest,
   Chapter,
   Comment,
+  CommentSortOption,
   CommentTargetType,
   Genre,
   ReactionSummary,
@@ -135,11 +138,27 @@ export const deleteReview = (bookId: string, reviewId: string) =>
     method: "DELETE",
   });
 
-export const getComments = (targetType: CommentTargetType, targetId: string, offset = 0, limit = 25) =>
-  request<{ comments: Comment[]; total: number; hasMore: boolean }>(
-    `/api/catalog/comments?targetType=${encodeURIComponent(targetType)}&targetId=${encodeURIComponent(targetId)}&offset=${offset}&limit=${limit}`,
+export const getComments = (
+  targetType: CommentTargetType,
+  targetId: string,
+  offset = 0,
+  limit = 25,
+  sort: CommentSortOption = "newest",
+  highlightId?: string
+) => {
+  const params = new URLSearchParams({
+    targetType,
+    targetId,
+    offset: String(offset),
+    limit: String(limit),
+    sort,
+  });
+  if (highlightId) params.set("highlightId", highlightId);
+  return request<{ comments: Comment[]; total: number; hasMore: boolean }>(
+    `/api/catalog/comments?${params.toString()}`,
     { cache: "no-store" }
   );
+};
 
 export const postComment = (
   targetType: CommentTargetType,
@@ -316,9 +335,67 @@ export const getUserProfile = (options?: { commentsOffset?: number; commentsLimi
   }>(`/api/user/profile${qs ? `?${qs}` : ""}`, { cache: "no-store" });
 };
 
-export const updateUserProfile = (data: { name: string; bio: string }) =>
+export const updateUserProfile = (data: { name: string; bio: string; avatarUrl?: string }) =>
   request<{ user: User }>("/api/user/profile", {
     method: "PATCH",
+    body: JSON.stringify(data),
+  });
+
+export const getAnnouncements = () =>
+  request<Announcement[]>("/api/announcements", { cache: "no-store" });
+
+export const adminCreateAnnouncement = (data: {
+  title: string;
+  message: string;
+  priority: AnnouncementPriority;
+  pinned: boolean;
+}) =>
+  request<Announcement>("/api/admin/announcements", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+
+export const adminUpdateAnnouncement = (
+  id: string,
+  patch: Partial<{ title: string; message: string; priority: AnnouncementPriority; pinned: boolean }>
+) =>
+  request<Announcement>("/api/admin/announcements", {
+    method: "PATCH",
+    body: JSON.stringify({ id, ...patch }),
+  });
+
+export const adminDeleteAnnouncement = (id: string) =>
+  request<{ ok: true }>(`/api/admin/announcements?id=${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+
+export const sendContactMessage = (data: {
+  name: string;
+  email: string;
+  subject: string;
+  message: string;
+}) =>
+  request<{ ok: true; deliveryMethod?: string; message: string }>("/api/contact", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+
+export const reportAppIssue = (data: {
+  title: string;
+  category: "bug" | "ui" | "performance" | "feature" | "other";
+  description: string;
+  pageUrl?: string;
+  reporterEmail?: string;
+}) =>
+  request<{
+    ok: true;
+    createdOnGithub: boolean;
+    issueNumber?: number;
+    issueUrl?: string;
+    fallbackIssueUrl?: string;
+    message: string;
+  }>("/api/report-issue", {
+    method: "POST",
     body: JSON.stringify(data),
   });
 

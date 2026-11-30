@@ -1,6 +1,7 @@
 import { getCurrentUser, json, sameOriginOrReject } from "@/lib/server/guard";
 import { deleteReview, listReviews, upsertReview } from "@/lib/server/catalog";
 import { getReactionSummaries } from "@/lib/server/engagement";
+import { getUserAvatarsByIds } from "@/lib/server/users";
 import { z } from "zod";
 import { randomUUID } from "crypto";
 
@@ -18,13 +19,17 @@ export async function GET(
   { params }: { params: { id: string } }
 ) {
   const [reviews, user] = await Promise.all([listReviews(params.id), getCurrentUser()]);
-  const summaries = await getReactionSummaries(
-    "review",
-    reviews.map((r) => r.id),
-    user?.id
-  );
+  const [summaries, avatars] = await Promise.all([
+    getReactionSummaries(
+      "review",
+      reviews.map((r) => r.id),
+      user?.id
+    ),
+    getUserAvatarsByIds(reviews.map((r) => r.userId)),
+  ]);
   const enriched = reviews.map((r) => ({
     ...r,
+    userAvatarUrl: avatars[r.userId] || undefined,
     ...(summaries[r.id] ?? { likeCount: 0, dislikeCount: 0, userReaction: null }),
   }));
   return json(enriched);

@@ -56,6 +56,8 @@ export interface Chapter {
   wordCount: number;
   publishedAt: string;
   status: "published" | "draft";
+  likeCount?: number;
+  dislikeCount?: number;
 }
 
 export type ReaderFontFamily =
@@ -117,6 +119,7 @@ export interface User {
   isBanned?: boolean;
   warnings?: number;
   bio?: string;
+  avatarUrl?: string;
   joinedAt: string;
 }
 
@@ -137,7 +140,8 @@ export interface AppNotification {
 
 export type ReactionType = "like" | "dislike";
 export type CommentTargetType = "book" | "chapter";
-export type ReactionTargetType = "chapter" | "comment" | "review";
+export type CommentSortOption = "newest" | "oldest" | "top";
+export type ReactionTargetType = "book" | "chapter" | "comment" | "review";
 
 export interface ReactionSummary {
   likeCount: number;
@@ -152,6 +156,7 @@ export interface Comment {
   parentId?: string | null;
   userId: string;
   userName: string;
+  userAvatarUrl?: string;
   content: string;
   createdAt: string;
   likeCount: number;
@@ -169,6 +174,7 @@ export interface Review {
   bookId: string;
   userId: string;
   userName: string;
+  userAvatarUrl?: string;
   userEmail: string;
   rating: number; // 1 to 5
   title?: string;
@@ -178,6 +184,20 @@ export interface Review {
   likeCount?: number;
   dislikeCount?: number;
   userReaction?: ReactionType | null;
+}
+
+export type AnnouncementPriority = "info" | "important" | "maintenance";
+
+export interface Announcement {
+  id: string;
+  title: string;
+  message: string;
+  priority: AnnouncementPriority;
+  pinned: boolean;
+  authorId: string;
+  authorName: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface BookRequest {

@@ -16,6 +16,7 @@ export interface StoredUser {
   isBanned?: boolean;
   warnings?: number;
   bio?: string;
+  avatarUrl?: string;
   joinedAt: string;
 }
 
@@ -28,6 +29,7 @@ export interface PublicUser {
   isBanned: boolean;
   warnings: number;
   bio: string;
+  avatarUrl: string;
   joinedAt: string;
 }
 
@@ -41,6 +43,7 @@ export function toPublicUser(u: StoredUser): PublicUser {
     isBanned: !!u.isBanned,
     warnings: u.warnings ?? 0,
     bio: u.bio ?? "",
+    avatarUrl: u.avatarUrl ?? "",
     joinedAt: u.joinedAt,
   };
 }
@@ -131,10 +134,12 @@ interface SupabaseUserRow {
   is_banned: boolean;
   warnings: number;
   bio?: string | null;
+  avatar_url?: string | null;
   joined_at: string;
 }
 
-const USER_COLS = "id, name, email, role, password_hash, is_verified, is_banned, warnings, bio, joined_at";
+const USER_COLS =
+  "id, name, email, role, password_hash, is_verified, is_banned, warnings, bio, avatar_url, joined_at";
 
 function mapSupabaseUser(row: SupabaseUserRow): StoredUser {
   return {
@@ -147,6 +152,7 @@ function mapSupabaseUser(row: SupabaseUserRow): StoredUser {
     isBanned: Boolean(row.is_banned),
     warnings: Number(row.warnings ?? 0),
     bio: row.bio ?? "",
+    avatarUrl: row.avatar_url ?? "",
     joinedAt: row.joined_at,
   };
 }
@@ -567,15 +573,19 @@ export async function warnUser(id: string): Promise<PublicUser | null> {
 
 export async function updateUserProfile(
   id: string,
-  input: { name: string; bio: string }
+  input: { name: string; bio: string; avatarUrl?: string }
 ): Promise<PublicUser | null> {
   const cleanName = input.name.trim();
   const cleanBio = input.bio.trim().slice(0, 400);
+  const hasAvatar = input.avatarUrl !== undefined;
+  const cleanAvatar = input.avatarUrl?.trim() ?? "";
 
   if (supabaseAdmin) {
+    const patch: Record<string, string> = { name: cleanName, bio: cleanBio };
+    if (hasAvatar) patch.avatar_url = cleanAvatar;
     const { data, error } = await supabaseAdmin
       .from("users")
-      .update({ name: cleanName, bio: cleanBio })
+      .update(patch)
       .eq("id", id)
       .select(USER_COLS)
       .maybeSingle();
@@ -593,9 +603,38 @@ export async function updateUserProfile(
     if (idx < 0) return null;
     users[idx].name = cleanName;
     users[idx].bio = cleanBio;
+    if (hasAvatar) users[idx].avatarUrl = cleanAvatar;
     await writeUsers(users);
     return toPublicUser(users[idx]);
   });
+}
+
+/** Batch lookup of user profile picture URLs by user ID. */
+export async function getUserAvatarsByIds(userIds: string[]): Promise<Record<string, string>> {
+  const uniqueIds = Array.from(new Set(userIds.filter(Boolean)));
+  if (uniqueIds.length === 0) return {};
+
+  if (supabaseAdmin) {
+    const out: Record<string, string> = {};
+    for (let i = 0; i < uniqueIds.length; i += 200) {
+      const { data } = await supabaseAdmin
+        .from("users")
+        .select("id, avatar_url")
+        .in("id", uniqueIds.slice(i, i + 200));
+      for (const row of (data ?? []) as Array<{ id: string; avatar_url?: string | null }>) {
+        if (row.avatar_url) out[row.id] = row.avatar_url;
+      }
+    }
+    return out;
+  }
+
+  const users = await readUsers();
+  const idSet = new Set(uniqueIds);
+  const out: Record<string, string> = {};
+  for (const u of users) {
+    if (idSet.has(u.id) && u.avatarUrl) out[u.id] = u.avatarUrl;
+  }
+  return out;
 }
 
 export async function deleteUser(id: string): Promise<boolean> {

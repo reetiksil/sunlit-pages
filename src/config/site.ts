@@ -9,7 +9,9 @@ export const siteConfig = {
   allowedMimeTypes: ["application/epub+zip", "application/pdf"] as const,
   allowedExtensions: [".epub", ".pdf"] as const,
   links: {
-    github: "https://github.com/example/sunlit-pages",
+    github: "https://github.com/reetiksil/sunlit-pages",
+    githubRepo: "reetiksil/sunlit-pages",
+    developerEmail: "sunlitpagesupport@gmail.com",
   },
 } as const;
 

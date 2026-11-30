@@ -7,7 +7,7 @@ import type { ReactionTargetType } from "@/types";
 export const dynamic = "force-dynamic";
 
 const reactionSchema = z.object({
-  targetType: z.enum(["chapter", "comment", "review"]),
+  targetType: z.enum(["book", "chapter", "comment", "review"]),
   targetId: z.string().trim().min(1).max(120),
   reaction: z.enum(["like", "dislike"]),
 });
@@ -19,7 +19,7 @@ export async function GET(req: Request) {
 
   if (
     !targetType ||
-    (targetType !== "chapter" && targetType !== "comment" && targetType !== "review") ||
+    (targetType !== "book" && targetType !== "chapter" && targetType !== "comment" && targetType !== "review") ||
     !targetId
   ) {
     return json({ error: "Valid targetType and targetId are required." }, 400);

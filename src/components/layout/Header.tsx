@@ -143,24 +143,24 @@ export function Header() {
       }`}
     >
       <div className={`mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 transition-all duration-300 sm:px-6 lg:px-8 ${scrolled ? "h-16" : "h-20"}`}>
-        <Link href="/" className="flex items-center gap-2 rounded-xl py-1" aria-label={`${siteConfig.name} home`}>
+        <Link href="/" className="flex items-center gap-2 rounded-xl py-1 whitespace-nowrap shrink-0" aria-label={`${siteConfig.name} home`}>
           <SunGlyph />
-          <span className="font-serif text-[1.35rem] leading-none tracking-tight">
+          <span className="font-serif text-[1.35rem] leading-none tracking-tight whitespace-nowrap">
             <span className="italic font-medium">Sunlit</span> <span className="font-semibold">Pages</span>
           </span>
         </Link>
 
-        <nav aria-label="Main" className="hidden items-center gap-1 lg:flex">
+        <nav aria-label="Main" className="hidden items-center gap-0.5 lg:flex whitespace-nowrap shrink-0">
           {isAdmin ? (
             <>
               <Link href="/" className="nav-link" aria-current={pathname === "/" ? "page" : undefined}>Home</Link>
               <Link href="/browse" className="nav-link" aria-current={pathname === "/browse" ? "page" : undefined}>Catalog</Link>
               <Link
                 href="/admin"
-                className="nav-link inline-flex items-center gap-1.5 font-bold text-primary"
+                className="nav-link inline-flex items-center gap-1.5 font-bold text-primary whitespace-nowrap"
                 aria-current={pathname.startsWith("/admin") ? "page" : undefined}
               >
-                <Shield className="h-3.5 w-3.5" aria-hidden /> Curator Console
+                <Shield className="h-3.5 w-3.5 shrink-0" aria-hidden /> Curator Console
               </Link>
             </>
           ) : (
@@ -173,16 +173,16 @@ export function Header() {
               <button
                 type="button"
                 onClick={() => setRequestModalOpen(true)}
-                className="nav-link inline-flex items-center gap-1.5"
+                className="nav-link inline-flex items-center gap-1.5 whitespace-nowrap"
               >
-                <BookPlus className="h-3.5 w-3.5 text-primary" aria-hidden /> Request a Book
+                <BookPlus className="h-3.5 w-3.5 text-primary shrink-0" aria-hidden /> Request a Book
               </button>
             </>
           )}
         </nav>
 
-        <div className="flex items-center gap-2">
-          <div ref={searchRef} className="relative hidden w-52 sm:block md:w-64">
+        <div className="flex items-center gap-2 shrink-0">
+          <div ref={searchRef} className="relative hidden w-44 sm:block xl:w-56">
             <label htmlFor="site-search" className="sr-only">Search books</label>
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-muted" aria-hidden />
             <input
@@ -235,13 +235,22 @@ export function Header() {
                 </Link>
                 <Link
                   href="/profile"
-                  className="inline-flex items-center gap-1.5 max-w-[9rem] truncate rounded-full px-2.5 py-1 text-xs font-semibold text-text-muted hover:bg-surface-soft hover:text-text transition-colors"
+                  className="inline-flex items-center gap-1.5 max-w-[9rem] truncate rounded-full px-2.5 py-1 text-xs font-semibold text-text-muted hover:bg-surface-soft hover:text-text transition-colors whitespace-nowrap shrink-0"
                   title={`Profile (${user.email})`}
                 >
-                  <UserIcon className="h-3.5 w-3.5 text-primary shrink-0" aria-hidden />
+                  {user.avatarUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={user.avatarUrl}
+                      alt={user.name}
+                      className="h-5 w-5 rounded-full object-cover border border-border shrink-0"
+                    />
+                  ) : (
+                    <UserIcon className="h-3.5 w-3.5 text-primary shrink-0" aria-hidden />
+                  )}
                   <span className="truncate">{user.name.split(" ")[0]}</span>
                 </Link>
-                <button type="button" onClick={signOut} className="btn btn-ghost btn-sm">
+                <button type="button" onClick={signOut} className="btn btn-ghost btn-sm whitespace-nowrap shrink-0">
                   <LogOut className="h-3.5 w-3.5" aria-hidden /> Sign out
                 </button>
               </>

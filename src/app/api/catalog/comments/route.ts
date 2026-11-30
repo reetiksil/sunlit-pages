@@ -57,11 +57,14 @@ export async function GET(req: Request) {
 
   const limitRaw = Number(searchParams.get("limit") ?? 25);
   const offsetRaw = Number(searchParams.get("offset") ?? 0);
+  const sortRaw = searchParams.get("sort");
+  const sort = sortRaw === "oldest" || sortRaw === "top" ? sortRaw : "newest";
+  const highlightId = searchParams.get("highlightId")?.trim() || undefined;
   const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(Math.trunc(limitRaw), 1), 100) : 25;
   const offset = Number.isFinite(offsetRaw) ? Math.max(Math.trunc(offsetRaw), 0) : 0;
 
   const user = await getCurrentUser();
-  const data = await listComments(targetType, targetId, user?.id, { limit, offset });
+  const data = await listComments(targetType, targetId, user?.id, { limit, offset, sort, highlightId });
   return json(data);
 }
 
@@ -133,7 +136,11 @@ export async function POST(req: Request) {
         { targetType: parsed.data.targetType, targetId: parsed.data.targetId },
       ]);
       const targetMeta = targets[`${parsed.data.targetType}:${parsed.data.targetId}`];
-      const href = targetMeta?.href;
+      const href = targetMeta?.href
+        ? parsed.data.targetType === "book"
+          ? `${targetMeta.href}?tab=comments&comment=${encodeURIComponent(comment.id)}#comment-${comment.id}`
+          : `${targetMeta.href}?comment=${encodeURIComponent(comment.id)}#comment-${comment.id}`
+        : undefined;
       const whereLabel = targetMeta?.label ?? "a discussion";
 
       if (requestedParent && !notifiedIds.has(requestedParent.userId)) {

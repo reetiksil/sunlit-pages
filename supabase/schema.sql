@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS public.users (
 );
 
 ALTER TABLE public.users ADD COLUMN IF NOT EXISTS bio TEXT DEFAULT '';
+ALTER TABLE public.users ADD COLUMN IF NOT EXISTS avatar_url TEXT DEFAULT '';
 
 CREATE INDEX IF NOT EXISTS idx_users_email ON public.users (email);
 CREATE INDEX IF NOT EXISTS idx_users_joined_at ON public.users (joined_at DESC);
@@ -244,9 +245,9 @@ CREATE INDEX IF NOT EXISTS idx_reviews_user_created
   ON public.reviews (user_id, created_at DESC);
 
 
--- 10. Like / Dislike Reactions (Chapters, Comments, Reviews)
+-- 10. Like / Dislike Reactions (Books, Chapters, Comments, Reviews)
 CREATE TABLE IF NOT EXISTS public.reactions (
-  target_type TEXT NOT NULL CHECK (target_type IN ('chapter', 'comment', 'review')),
+  target_type TEXT NOT NULL CHECK (target_type IN ('book', 'chapter', 'comment', 'review')),
   target_id TEXT NOT NULL,
   user_id TEXT NOT NULL,
   reaction TEXT NOT NULL CHECK (reaction IN ('like', 'dislike')),
@@ -254,5 +255,26 @@ CREATE TABLE IF NOT EXISTS public.reactions (
   PRIMARY KEY (target_type, target_id, user_id)
 );
 
+ALTER TABLE public.reactions DROP CONSTRAINT IF EXISTS reactions_target_type_check;
+ALTER TABLE public.reactions ADD CONSTRAINT reactions_target_type_check
+  CHECK (target_type IN ('book', 'chapter', 'comment', 'review'));
+
 CREATE INDEX IF NOT EXISTS idx_reactions_target
   ON public.reactions (target_type, target_id);
+
+
+-- 11. Site Announcements (Posted by Admin / Developer)
+CREATE TABLE IF NOT EXISTS public.announcements (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  message TEXT NOT NULL,
+  priority TEXT NOT NULL DEFAULT 'info' CHECK (priority IN ('info', 'important', 'maintenance')),
+  pinned BOOLEAN NOT NULL DEFAULT FALSE,
+  author_id TEXT NOT NULL,
+  author_name TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_announcements_pinned_created
+  ON public.announcements (pinned DESC, created_at DESC);

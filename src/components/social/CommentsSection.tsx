@@ -8,7 +8,7 @@ import { banUser, deleteComment, editComment, getComments, postComment, warnUser
 import { formatMentionHandle } from "@/lib/utils";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { ReactionButtons } from "@/components/social/ReactionButtons";
-import type { Comment, CommentTargetType } from "@/types";
+import type { Comment, CommentSortOption, CommentTargetType } from "@/types";
 
 interface CommentsSectionProps {
   targetType: CommentTargetType;
@@ -37,21 +37,40 @@ export function CommentsSection({
   const [modNotice, setModNotice] = useState<string | null>(null);
   const [extraComments, setExtraComments] = useState<Comment[]>([]);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [sort, setSort] = useState<CommentSortOption>("newest");
+  const [highlightTargetId, setHighlightTargetId] = useState<string | undefined>(undefined);
+  const [activeHighlightId, setActiveHighlightId] = useState<string | null>(null);
 
-  // Reset paginated list & inline forms if target or signed-in user changes
+  // Detect notification deep-link (?comment=<id> or #comment-<id>)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const detectTarget = () => {
+      const sp = new URLSearchParams(window.location.search);
+      const fromQuery = sp.get("comment");
+      const hash = window.location.hash;
+      const fromHash = hash.startsWith("#comment-") ? hash.slice("#comment-".length) : null;
+      const id = (fromQuery || fromHash || "").trim() || undefined;
+      setHighlightTargetId(id);
+    };
+    detectTarget();
+    window.addEventListener("hashchange", detectTarget);
+    return () => window.removeEventListener("hashchange", detectTarget);
+  }, []);
+
+  // Reset paginated list & inline forms if target, sort, or signed-in user changes
   useEffect(() => {
     setExtraComments([]);
     setEditingComment(null);
     setReplyingTo(null);
     setErrorMsg(null);
-  }, [targetType, targetId, user?.id]);
+  }, [targetType, targetId, user?.id, sort]);
 
-  const queryKey = ["comments", targetType, targetId, user?.id ?? "guest"];
+  const queryKey = ["comments", targetType, targetId, user?.id ?? "guest", sort, highlightTargetId ?? ""];
 
   const { data, isLoading } = useQuery({
     queryKey,
     enabled: !!targetId,
-    queryFn: () => getComments(targetType, targetId, 0, PAGE_LIMIT),
+    queryFn: () => getComments(targetType, targetId, 0, PAGE_LIMIT, sort, highlightTargetId),
   });
 
   const postMutation = useMutation({
@@ -151,10 +170,16 @@ export function CommentsSection({
 
   const handleLoadMore = async () => {
     if (loadingMore) return;
-    const currentLoadedCount = (data?.comments.length ?? 0) + extraComments.length;
     setLoadingMore(true);
     try {
-      const next = await getComments(targetType, targetId, currentLoadedCount, PAGE_LIMIT);
+      const next = await getComments(
+        targetType,
+        targetId,
+        loadedTopCount,
+        PAGE_LIMIT,
+        sort,
+        highlightTargetId
+      );
       setExtraComments((prev) => {
         const seen = new Set([
           ...(data?.comments.map((c) => c.id) ?? []),
@@ -220,7 +245,18 @@ export function CommentsSection({
     );
   };
   const totalCount = data?.total ?? combinedComments.length;
-  const canLoadMore = combinedComments.length < totalCount;
+  const loadedTopCount = topLevelComments.filter((c) => !c.parentId).length;
+  const canLoadMore = loadedTopCount < totalCount;
+
+  useEffect(() => {
+    if (!highlightTargetId || isLoading) return;
+    const el = document.getElementById(`comment-${highlightTargetId}`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    setActiveHighlightId(highlightTargetId);
+    const timer = setTimeout(() => setActiveHighlightId(null), 4000);
+    return () => clearTimeout(timer);
+  }, [highlightTargetId, isLoading, combinedComments.length]);
 
   const isReader = variant === "reader";
   const boxStyle = isReader
@@ -238,13 +274,37 @@ export function CommentsSection({
       onDoubleClick={isReader ? (e) => e.stopPropagation() : undefined}
       className={isReader ? "space-y-6 font-sans" : "space-y-6"}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 className="font-serif text-xl sm:text-2xl font-semibold flex items-center gap-2">
           <MessageSquare className="h-5 w-5 text-primary" />
           <span>{heading || (targetType === "chapter" ? "Chapter Discussion" : "Reader Comments")}</span>
           <span className="text-sm font-sans font-medium opacity-70">({totalCount})</span>
         </h3>
-        <span className="text-[11px] opacity-65">Max 5 comments / min</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <div role="group" aria-label="Sort comments" className="inline-flex rounded-full border border-border bg-surface-soft/60 p-0.5 text-[11px]">
+            {(
+              [
+                { id: "top", label: "Top Comments" },
+                { id: "newest", label: "Newest" },
+                { id: "oldest", label: "Oldest" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setSort(opt.id)}
+                className={`rounded-full px-3 py-1 font-semibold transition-colors ${
+                  sort === opt.id
+                    ? "bg-primary text-primary-fg shadow-xs"
+                    : "opacity-75 hover:opacity-100"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          <span className="text-[11px] opacity-65">Max 5 comments / min</span>
+        </div>
       </div>
 
       {/* Comment Composer (Registered Users Only) */}
@@ -388,16 +448,28 @@ export function CommentsSection({
             return (
               <article
                 key={c.id}
+                id={`comment-${c.id}`}
                 style={boxStyle}
-                className={`rounded-2xl border p-4 sm:p-5 space-y-2.5 ${
+                className={`rounded-2xl border p-4 sm:p-5 space-y-2.5 transition-all ${
+                  activeHighlightId === c.id ? "ring-2 ring-primary bg-primary/10" : ""
+                } ${
                   isReader ? "" : "border-border bg-surface shadow-xs"
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-primary/20 text-primary shrink-0">
-                      <UserIcon className="h-3.5 w-3.5" />
-                    </span>
+                    {c.userAvatarUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={c.userAvatarUrl}
+                        alt={c.userName}
+                        className="h-7 w-7 rounded-full object-cover border border-border shrink-0"
+                      />
+                    ) : (
+                      <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-primary/20 text-primary shrink-0">
+                        <UserIcon className="h-3.5 w-3.5" />
+                      </span>
+                    )}
                     <div className="min-w-0">
                       <p className="text-xs font-semibold truncate">
                         {c.userName}{" "}
@@ -603,11 +675,25 @@ export function CommentsSection({
                       const isReplyOwner = Boolean(user && user.id === r.userId);
                       const canDelReply = Boolean(user && (isReplyOwner || user.role === "admin"));
                       return (
-                        <div key={r.id} className="rounded-xl bg-surface-soft/35 p-3 space-y-1.5">
+                        <div
+                          key={r.id}
+                          id={`comment-${r.id}`}
+                          className={`rounded-xl bg-surface-soft/35 p-3 space-y-1.5 transition-all ${
+                            activeHighlightId === r.id ? "ring-2 ring-primary bg-primary/10" : ""
+                          }`}
+                        >
                           <div className="flex items-center justify-between gap-2 text-xs">
-                            <span className="font-semibold">
-                              {r.userName}{" "}
-                              <span className="font-normal text-[11px] opacity-65">
+                            <span className="inline-flex items-center gap-1.5 font-semibold min-w-0">
+                              {r.userAvatarUrl && (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={r.userAvatarUrl}
+                                  alt={r.userName}
+                                  className="h-5 w-5 rounded-full object-cover border border-border shrink-0"
+                                />
+                              )}
+                              <span className="truncate">{r.userName}</span>{" "}
+                              <span className="font-normal text-[11px] opacity-65 shrink-0">
                                 @{formatMentionHandle(r.userName)}
                               </span>
                             </span>
@@ -733,7 +819,7 @@ export function CommentsSection({
                   isReader ? "border hover:opacity-80" : "btn-ghost"
                 }`}
               >
-                {loadingMore ? "Loading…" : `Load More Comments (${totalCount - combinedComments.length} remaining)`}
+                {loadingMore ? "Loading…" : `Load More Comments (${Math.max(0, totalCount - loadedTopCount)} remaining)`}
               </button>
             </div>
           )}

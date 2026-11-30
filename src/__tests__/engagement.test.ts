@@ -19,6 +19,12 @@ import {
 import { postgrestQuote } from "@/lib/supabase/admin";
 import { rateLimitCheck } from "@/lib/server/rateLimit";
 import { formatMentionHandle } from "@/lib/utils";
+import {
+  createAnnouncement,
+  deleteAnnouncement,
+  listAnnouncements,
+  updateAnnouncement,
+} from "@/lib/server/announcements";
 
 const tempDir = path.join(os.tmpdir(), `sunlit-engagement-test-${Date.now()}`);
 
@@ -291,5 +297,77 @@ describe("Engagement Store (Comments, Likes/Dislikes, Concurrency & Rate Limits)
 
     expect(formatMentionHandle("Reetik Sil")).toBe("ReetikSil");
     expect(formatMentionHandle("  Mary Jane Watson ")).toBe("MaryJaneWatson");
+  });
+
+  it("supports book reactions, top/oldest/newest comment sorting, and highlightId lookup", async () => {
+    const bookLike = await toggleReaction("book", "book-99", "u1", "like");
+    expect(bookLike).toEqual({ likeCount: 1, dislikeCount: 0, userReaction: "like" });
+
+    await addComment({
+      id: "s-1",
+      targetType: "book",
+      targetId: "book-sort",
+      userId: "u1",
+      userName: "First User",
+      content: "Oldest comment",
+    });
+    await new Promise((r) => setTimeout(r, 5));
+    await addComment({
+      id: "s-2",
+      targetType: "book",
+      targetId: "book-sort",
+      userId: "u2",
+      userName: "Second User",
+      content: "Most liked middle comment",
+    });
+    await new Promise((r) => setTimeout(r, 5));
+    await addComment({
+      id: "s-3",
+      targetType: "book",
+      targetId: "book-sort",
+      userId: "u3",
+      userName: "Third User",
+      content: "Newest comment",
+    });
+    await toggleReaction("comment", "s-2", "u1", "like");
+    await toggleReaction("comment", "s-2", "u3", "like");
+
+    const topPage = await listComments("book", "book-sort", null, { limit: 1, offset: 0, sort: "top" });
+    expect(topPage.comments[0].id).toBe("s-2");
+    expect(topPage.comments[0].likeCount).toBe(2);
+
+    const oldestPage = await listComments("book", "book-sort", null, { limit: 1, offset: 0, sort: "oldest" });
+    expect(oldestPage.comments[0].id).toBe("s-1");
+
+    const newestWithHighlight = await listComments("book", "book-sort", null, {
+      limit: 1,
+      offset: 0,
+      sort: "newest",
+      highlightId: "s-1",
+    });
+    expect(newestWithHighlight.comments.map((c) => c.id)).toContain("s-3");
+    expect(newestWithHighlight.comments.map((c) => c.id)).toContain("s-1");
+  });
+
+  it("creates, pins, updates, lists, and deletes site announcements", async () => {
+    const a1 = await createAnnouncement({
+      title: "Maintenance Window",
+      message: "Brief maintenance tonight.",
+      priority: "maintenance",
+      pinned: true,
+      authorId: "admin-1",
+      authorName: "Head Curator",
+    });
+    const list1 = await listAnnouncements();
+    expect(list1.length).toBe(1);
+    expect(list1[0].title).toBe("Maintenance Window");
+    expect(list1[0].pinned).toBe(true);
+
+    const updated = await updateAnnouncement(a1.id, { pinned: false, priority: "info" });
+    expect(updated?.pinned).toBe(false);
+    expect(updated?.priority).toBe("info");
+
+    expect(await deleteAnnouncement(a1.id)).toBe(true);
+    expect(await listAnnouncements()).toHaveLength(0);
   });
 });

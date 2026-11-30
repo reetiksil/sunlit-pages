@@ -12,9 +12,34 @@ import type { AdminUserComment } from "@/types";
 
 export const dynamic = "force-dynamic";
 
+const SAFE_AVATAR_DATA_URL = /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i;
+
+const avatarUrlSchema = z
+  .string()
+  .trim()
+  .max(450_000, "Profile picture is too large (max ~330KB).")
+  .refine(
+    (val) => {
+      if (!val) return true;
+      if (SAFE_AVATAR_DATA_URL.test(val)) return true;
+      if (val.length <= 500 && (val.startsWith("https://") || val.startsWith("http://"))) {
+        try {
+          new URL(val);
+          return true;
+        } catch {
+          return false;
+        }
+      }
+      return false;
+    },
+    { message: "Profile picture must be an image upload or an http(s) image URL." }
+  )
+  .optional();
+
 const updateProfileSchema = z.object({
   name: z.string().trim().min(2, "Name must be at least 2 characters.").max(60),
   bio: z.string().trim().max(400, "About section must be 400 characters or fewer.").optional().default(""),
+  avatarUrl: avatarUrlSchema,
 });
 
 export async function GET(req: Request) {

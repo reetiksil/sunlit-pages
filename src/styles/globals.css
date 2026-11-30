@@ -196,7 +196,7 @@
   .link-underline:hover { background-size: 0 1.5px; background-position: 100% 100%; }
 
   /* nav link with a sliding sun-dot indicator */
-  .nav-link { position: relative; padding: .5rem .9rem; font-size: .8rem; font-weight: 600; color: var(--text-muted); border-radius: 999px; transition: color .2s, background-color .2s; }
+  .nav-link { position: relative; padding: .5rem .8rem; font-size: .8rem; font-weight: 600; color: var(--text-muted); border-radius: 999px; white-space: nowrap; flex-shrink: 0; transition: color .2s, background-color .2s; }
   .nav-link:hover { color: var(--text); background: var(--surface-soft); }
   .nav-link[aria-current="page"] { color: var(--text); }
   .nav-link[aria-current="page"]::after {
