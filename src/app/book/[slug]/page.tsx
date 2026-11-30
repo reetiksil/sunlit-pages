@@ -96,7 +96,7 @@ export default function BookDetailPage() {
     queryFn: () => getReviews(book!.id),
   });
 
-  const userExistingReview = reviews.find((r) => user && (r.userId === user.id || r.userEmail === user.email));
+  const userExistingReview = reviews.find((r) => user && r.userId === user.id);
 
   const handleStartEditReview = (r: Review) => {
     setEditingReviewId(r.id);
@@ -673,8 +673,7 @@ export default function BookDetailPage() {
                 </div>
               ) : (
                 reviews.map((r) => {
-                  const isOwner = user && (r.userId === user.id || r.userEmail === user.email);
-                  const canManage = isOwner || user?.role === "admin";
+                  const isOwner = Boolean(user && r.userId === user.id);
                   return (
                     <div
                       key={r.id}
@@ -704,18 +703,16 @@ export default function BookDetailPage() {
                               day: "numeric",
                             })}
                           </span>
-                          {canManage && (
+                          {isOwner && (
                             <div className="flex items-center gap-1.5 ml-2">
-                              {isOwner && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleStartEditReview(r)}
-                                  className="text-xs text-text-muted hover:text-text p-1 rounded hover:bg-surface-soft"
-                                  title="Edit your reflection"
-                                >
-                                  <Edit3 className="h-3.5 w-3.5" />
-                                </button>
-                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleStartEditReview(r)}
+                                className="text-xs text-text-muted hover:text-text p-1 rounded hover:bg-surface-soft"
+                                title="Edit your reflection"
+                              >
+                                <Edit3 className="h-3.5 w-3.5" />
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => handleDeleteReview(r.id)}

@@ -14,9 +14,11 @@ import {
   listComments,
   listUserComments,
   toggleReaction,
+  updateComment,
 } from "@/lib/server/engagement";
 import { postgrestQuote } from "@/lib/supabase/admin";
 import { rateLimitCheck } from "@/lib/server/rateLimit";
+import { formatMentionHandle } from "@/lib/utils";
 
 const tempDir = path.join(os.tmpdir(), `sunlit-engagement-test-${Date.now()}`);
 
@@ -266,5 +268,28 @@ describe("Engagement Store (Comments, Likes/Dislikes, Concurrency & Rate Limits)
   it("quotes PostgREST filter values safely for emails and slugs", () => {
     expect(postgrestQuote("user+test@example.com")).toBe('"user+test@example.com"');
     expect(postgrestQuote('a,"b"(c)\\d')).toBe('"a,\\"b\\"(c)\\\\d"');
+  });
+
+  it("enforces owner-only comment editing and formats @FirstLast mention handles", async () => {
+    await addComment({
+      id: "edit-1",
+      targetType: "book",
+      targetId: "book-edit",
+      userId: "owner-1",
+      userName: "Reetik Sil",
+      content: "Original text",
+    });
+
+    const denied = await updateComment("book", "book-edit", "edit-1", "other-or-admin", "Tampered");
+    expect(denied.status).toBe("forbidden");
+
+    const updated = await updateComment("book", "book-edit", "edit-1", "owner-1", "Updated text");
+    expect(updated.status).toBe("updated");
+    if (updated.status === "updated") {
+      expect(updated.comment.content).toBe("Updated text");
+    }
+
+    expect(formatMentionHandle("Reetik Sil")).toBe("ReetikSil");
+    expect(formatMentionHandle("  Mary Jane Watson ")).toBe("MaryJaneWatson");
   });
 });

@@ -345,7 +345,13 @@ export default function ChapterReaderPage() {
               </h1>
             </header>
 
-            <ReaderBlocks blocks={blocks} settings={settings} />
+            {blocks.length > 0 ? (
+              <ReaderBlocks blocks={blocks} settings={settings} />
+            ) : (
+              <div className="rounded-2xl border p-8 text-center text-sm opacity-75" style={{ borderColor: "var(--reader-border)" }}>
+                This chapter has no text content published yet.
+              </div>
+            )}
 
             {!readerMode && (
               <>

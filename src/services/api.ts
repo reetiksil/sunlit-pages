@@ -152,6 +152,17 @@ export const postComment = (
     body: JSON.stringify({ targetType, targetId, content, parentId: parentId ?? undefined }),
   });
 
+export const editComment = (
+  targetType: CommentTargetType,
+  targetId: string,
+  commentId: string,
+  content: string
+) =>
+  request<Comment>("/api/catalog/comments", {
+    method: "PATCH",
+    body: JSON.stringify({ targetType, targetId, commentId, content }),
+  });
+
 export const deleteComment = (targetType: CommentTargetType, targetId: string, commentId: string) =>
   request<{ ok: true }>(
     `/api/catalog/comments?targetType=${encodeURIComponent(targetType)}&targetId=${encodeURIComponent(targetId)}&commentId=${encodeURIComponent(commentId)}`,

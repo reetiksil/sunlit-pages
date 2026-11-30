@@ -2,9 +2,10 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import { MessageSquare, Send, Trash2, Lock, Loader2, User as UserIcon, AlertTriangle, Ban, Reply } from "lucide-react";
+import { MessageSquare, Send, Trash2, Edit3, Lock, Loader2, User as UserIcon, AlertTriangle, Ban, Reply } from "lucide-react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { banUser, deleteComment, getComments, postComment, warnUser } from "@/services/api";
+import { banUser, deleteComment, editComment, getComments, postComment, warnUser } from "@/services/api";
+import { formatMentionHandle } from "@/lib/utils";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { ReactionButtons } from "@/components/social/ReactionButtons";
 import type { Comment, CommentTargetType } from "@/types";
@@ -30,16 +31,20 @@ export function CommentsSection({
   const [content, setContent] = useState("");
   const [replyingTo, setReplyingTo] = useState<Comment | null>(null);
   const [replyContent, setReplyContent] = useState("");
+  const [editingComment, setEditingComment] = useState<Comment | null>(null);
+  const [editContent, setEditContent] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [modNotice, setModNotice] = useState<string | null>(null);
   const [extraComments, setExtraComments] = useState<Comment[]>([]);
   const [loadingMore, setLoadingMore] = useState(false);
 
-  // Reset paginated list if target changes
+  // Reset paginated list & inline forms if target or signed-in user changes
   useEffect(() => {
     setExtraComments([]);
+    setEditingComment(null);
+    setReplyingTo(null);
     setErrorMsg(null);
-  }, [targetType, targetId]);
+  }, [targetType, targetId, user?.id]);
 
   const queryKey = ["comments", targetType, targetId, user?.id ?? "guest"];
 
@@ -77,6 +82,31 @@ export function CommentsSection({
     },
     onError: (err) => {
       setErrorMsg(err instanceof Error ? err.message : "Could not post comment.");
+    },
+  });
+
+  const editMutation = useMutation({
+    mutationFn: ({ commentId, text }: { commentId: string; text: string }) =>
+      editComment(targetType, targetId, commentId, text),
+    onSuccess: (updated) => {
+      setEditingComment(null);
+      setEditContent("");
+      setErrorMsg(null);
+      setExtraComments((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+      queryClient.setQueryData<{ comments: Comment[]; total: number; hasMore: boolean }>(
+        queryKey,
+        (old) =>
+          old
+            ? {
+                ...old,
+                comments: old.comments.map((c) => (c.id === updated.id ? updated : c)),
+              }
+            : old
+      );
+      queryClient.invalidateQueries({ queryKey: ["user-profile"] });
+    },
+    onError: (err) => {
+      setErrorMsg(err instanceof Error ? err.message : "Could not update comment.");
     },
   });
 
@@ -154,6 +184,14 @@ export function CommentsSection({
     if (!trimmed || postMutation.isPending) return;
     setErrorMsg(null);
     postMutation.mutate({ text: trimmed, parentId });
+  };
+
+  const handleEditSubmit = (e: React.FormEvent, commentId: string) => {
+    e.preventDefault();
+    const trimmed = editContent.trim();
+    if (trimmed.length < 2 || editMutation.isPending) return;
+    setErrorMsg(null);
+    editMutation.mutate({ commentId, text: trimmed });
   };
 
   const combinedComments = [...(data?.comments ?? []), ...extraComments];
@@ -241,7 +279,7 @@ export function CommentsSection({
 
           <div className="space-y-1.5">
             <label htmlFor={`comment-${targetType}-${targetId}`} className="text-xs font-semibold opacity-80 block">
-              Posting as {user.name}
+              Posting as {user.name} <span className="font-normal opacity-75">(@{formatMentionHandle(user.name)})</span>
             </label>
             <textarea
               id={`comment-${targetType}-${targetId}`}
@@ -253,8 +291,8 @@ export function CommentsSection({
               onChange={(e) => setContent(e.target.value)}
               placeholder={
                 targetType === "chapter"
-                  ? "Share your thoughts on this chapter (use @name to mention a reader)…"
-                  : "Share a comment about this book (use @name to mention a reader)…"
+                  ? "Share your thoughts on this chapter (mention with @FirstLast, e.g. @ReetikSil)…"
+                  : "Share a comment about this book (mention with @FirstLast, e.g. @ReetikSil)…"
               }
               style={
                 isReader
@@ -343,7 +381,9 @@ export function CommentsSection({
       ) : (
         <div className="space-y-3">
           {topLevelComments.map((c) => {
-            const canDelete = Boolean(user && (user.id === c.userId || user.role === "admin"));
+            const isOwner = Boolean(user && user.id === c.userId);
+            const canDelete = Boolean(user && (isOwner || user.role === "admin"));
+            const canAdminModerate = Boolean(user?.role === "admin" && !isOwner);
             const replies = (repliesByParent.get(c.id) ?? []).slice().reverse();
             return (
               <article
@@ -359,7 +399,12 @@ export function CommentsSection({
                       <UserIcon className="h-3.5 w-3.5" />
                     </span>
                     <div className="min-w-0">
-                      <p className="text-xs font-semibold truncate">{c.userName}</p>
+                      <p className="text-xs font-semibold truncate">
+                        {c.userName}{" "}
+                        <span className="font-normal text-[11px] opacity-65">
+                          @{formatMentionHandle(c.userName)}
+                        </span>
+                      </p>
                       <p className="text-[11px] opacity-65">
                         {new Date(c.createdAt).toLocaleDateString(undefined, {
                           year: "numeric",
@@ -370,9 +415,9 @@ export function CommentsSection({
                     </div>
                   </div>
 
-                  {(canDelete || (user?.role === "admin" && c.userId !== user.id)) && (
+                  {(canDelete || isOwner || canAdminModerate) && (
                     <div className="flex items-center gap-1 shrink-0">
-                      {user?.role === "admin" && c.userId !== user.id && (
+                      {canAdminModerate && (
                         <>
                           <button
                             type="button"
@@ -412,6 +457,25 @@ export function CommentsSection({
                           </button>
                         </>
                       )}
+                      {isOwner && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (editingComment?.id === c.id) {
+                              setEditingComment(null);
+                              setEditContent("");
+                            } else {
+                              setEditingComment(c);
+                              setEditContent(c.content);
+                            }
+                          }}
+                          className="p-1.5 rounded-lg opacity-75 hover:opacity-100 hover:bg-surface-soft transition-colors"
+                          title="Edit comment"
+                          aria-label="Edit comment"
+                        >
+                          <Edit3 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                       {canDelete && (
                         <button
                           type="button"
@@ -432,9 +496,44 @@ export function CommentsSection({
                   )}
                 </div>
 
-                <p className="text-sm leading-relaxed whitespace-pre-line break-words">
-                  {renderCommentText(c.content)}
-                </p>
+                {editingComment?.id === c.id ? (
+                  <form onSubmit={(e) => handleEditSubmit(e, c.id)} className="space-y-2">
+                    <textarea
+                      rows={3}
+                      required
+                      minLength={2}
+                      maxLength={1500}
+                      value={editContent}
+                      onChange={(e) => setEditContent(e.target.value)}
+                      className={`w-full rounded-xl border px-3 py-2 text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-primary/50 ${
+                        isReader ? "bg-transparent" : "border-border bg-bg text-text"
+                      }`}
+                    />
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingComment(null);
+                          setEditContent("");
+                        }}
+                        className="btn btn-ghost btn-sm text-xs"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={editMutation.isPending || editContent.trim().length < 2}
+                        className="btn btn-primary btn-sm text-xs"
+                      >
+                        {editMutation.isPending ? "Saving…" : "Save Edit"}
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <p className="text-sm leading-relaxed whitespace-pre-line break-words">
+                    {renderCommentText(c.content)}
+                  </p>
+                )}
 
                 <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
                   <ReactionButtons
@@ -456,7 +555,7 @@ export function CommentsSection({
                           setReplyContent("");
                         } else {
                           setReplyingTo(c);
-                          setReplyContent(`@${c.userName.split(/\s+/)[0]} `);
+                          setReplyContent(`@${formatMentionHandle(c.userName)} `);
                         }
                       }}
                       className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold opacity-75 hover:opacity-100 hover:bg-surface-soft transition-colors"
@@ -480,7 +579,7 @@ export function CommentsSection({
                       maxLength={1500}
                       value={replyContent}
                       onChange={(e) => setReplyContent(e.target.value)}
-                      placeholder={`Reply to ${c.userName}…`}
+                      placeholder={`Reply using @${formatMentionHandle(c.userName)}…`}
                       className={`w-full rounded-xl border px-3 py-2 text-xs leading-relaxed focus:outline-none focus:ring-2 focus:ring-primary/50 ${
                         isReader ? "bg-transparent" : "border-border bg-bg text-text"
                       }`}
@@ -501,15 +600,40 @@ export function CommentsSection({
                 {replies.length > 0 && (
                   <div className="mt-3 pl-4 border-l-2 border-border/70 space-y-2.5">
                     {replies.map((r) => {
-                      const canDelReply = Boolean(user && (user.id === r.userId || user.role === "admin"));
+                      const isReplyOwner = Boolean(user && user.id === r.userId);
+                      const canDelReply = Boolean(user && (isReplyOwner || user.role === "admin"));
                       return (
                         <div key={r.id} className="rounded-xl bg-surface-soft/35 p-3 space-y-1.5">
                           <div className="flex items-center justify-between gap-2 text-xs">
-                            <span className="font-semibold">{r.userName}</span>
+                            <span className="font-semibold">
+                              {r.userName}{" "}
+                              <span className="font-normal text-[11px] opacity-65">
+                                @{formatMentionHandle(r.userName)}
+                              </span>
+                            </span>
                             <div className="flex items-center gap-1.5">
                               <span className="text-[11px] opacity-65">
                                 {new Date(r.createdAt).toLocaleDateString()}
                               </span>
+                              {isReplyOwner && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (editingComment?.id === r.id) {
+                                      setEditingComment(null);
+                                      setEditContent("");
+                                    } else {
+                                      setEditingComment(r);
+                                      setEditContent(r.content);
+                                    }
+                                  }}
+                                  className="p-1 rounded opacity-75 hover:opacity-100 hover:bg-surface-soft"
+                                  title="Edit reply"
+                                  aria-label="Edit reply"
+                                >
+                                  <Edit3 className="h-3 w-3" />
+                                </button>
+                              )}
                               {canDelReply && (
                                 <button
                                   type="button"
@@ -527,18 +651,68 @@ export function CommentsSection({
                               )}
                             </div>
                           </div>
-                          <p className="text-xs leading-relaxed whitespace-pre-line break-words">
-                            {renderCommentText(r.content)}
-                          </p>
-                          <ReactionButtons
-                            targetType="comment"
-                            targetId={r.id}
-                            initialLikeCount={r.likeCount}
-                            initialDislikeCount={r.dislikeCount}
-                            initialUserReaction={r.userReaction}
-                            variant={variant}
-                            size="sm"
-                          />
+                          {editingComment?.id === r.id ? (
+                            <form onSubmit={(e) => handleEditSubmit(e, r.id)} className="space-y-2 pt-1">
+                              <textarea
+                                rows={2}
+                                required
+                                minLength={2}
+                                maxLength={1500}
+                                value={editContent}
+                                onChange={(e) => setEditContent(e.target.value)}
+                                className={`w-full rounded-xl border px-3 py-2 text-xs leading-relaxed focus:outline-none focus:ring-2 focus:ring-primary/50 ${
+                                  isReader ? "bg-transparent" : "border-border bg-bg text-text"
+                                }`}
+                              />
+                              <div className="flex justify-end gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingComment(null);
+                                    setEditContent("");
+                                  }}
+                                  className="btn btn-ghost btn-sm text-xs"
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="submit"
+                                  disabled={editMutation.isPending || editContent.trim().length < 2}
+                                  className="btn btn-primary btn-sm text-xs"
+                                >
+                                  {editMutation.isPending ? "Saving…" : "Save Edit"}
+                                </button>
+                              </div>
+                            </form>
+                          ) : (
+                            <p className="text-xs leading-relaxed whitespace-pre-line break-words">
+                              {renderCommentText(r.content)}
+                            </p>
+                          )}
+                          <div className="flex items-center justify-between gap-2">
+                            <ReactionButtons
+                              targetType="comment"
+                              targetId={r.id}
+                              initialLikeCount={r.likeCount}
+                              initialDislikeCount={r.dislikeCount}
+                              initialUserReaction={r.userReaction}
+                              variant={variant}
+                              size="sm"
+                            />
+                            {user && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setReplyingTo(c);
+                                  setReplyContent(`@${formatMentionHandle(r.userName)} `);
+                                }}
+                                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold opacity-75 hover:opacity-100 hover:bg-surface-soft transition-colors"
+                              >
+                                <Reply className="h-3 w-3" />
+                                Reply
+                              </button>
+                            )}
+                          </div>
                         </div>
                       );
                     })}

@@ -33,6 +33,15 @@ async function post<T>(url: string, body?: unknown): Promise<T> {
   return data as T;
 }
 
+export const AUTH_SYNC_STORAGE_KEY = "sunlit-auth-sync";
+
+function broadcastAuthChange() {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(AUTH_SYNC_STORAGE_KEY, String(Date.now()));
+  } catch {}
+}
+
 // Deliberately NOT persisted: the role lives in a signed httpOnly cookie, so editing
 // localStorage can never change who you are. The store is only a cache of /api/auth/me.
 export const useAuthStore = create<AuthState>()((set) => ({
@@ -51,13 +60,20 @@ export const useAuthStore = create<AuthState>()((set) => ({
 
   login: async (email, password) => {
     const { user } = await post<{ user: User }>("/api/auth/login", { email, password });
+    const bookshelf = useBookshelfStore.getState();
+    if (bookshelf.ownerId !== user.id) {
+      bookshelf.resetLocalShelf(user.id);
+    }
     set({ user, status: "authenticated" });
+    broadcastAuthChange();
     return user;
   },
 
   register: async (name, email, password) => {
     const result = await post<RegisterResult>("/api/auth/register", { name, email, password });
+    useBookshelfStore.getState().resetLocalShelf(result.user.id);
     set({ user: result.user, status: "authenticated" });
+    broadcastAuthChange();
     return result;
   },
 
@@ -65,8 +81,9 @@ export const useAuthStore = create<AuthState>()((set) => ({
     try {
       await post("/api/auth/logout");
     } finally {
-      useBookshelfStore.getState().resetLocalShelf();
+      useBookshelfStore.getState().resetLocalShelf(null);
       set({ user: null, status: "anonymous" });
+      broadcastAuthChange();
     }
   },
 }));

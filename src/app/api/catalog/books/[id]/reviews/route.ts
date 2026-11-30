@@ -45,7 +45,16 @@ export async function POST(
   const parsed = reviewSchema.safeParse(body);
   if (!parsed.success) return json({ error: parsed.error.issues[0].message }, 400);
 
-  if (!parsed.data.id) {
+  if (parsed.data.id) {
+    const existing = await listReviews(params.id);
+    const target = existing.find((r) => r.id === parsed.data.id);
+    if (!target) {
+      return json({ error: "Review not found." }, 404);
+    }
+    if (target.userId !== user.id) {
+      return json({ error: "You can only edit your own review." }, 403);
+    }
+  } else {
     const existing = await listReviews(params.id);
     if (existing.some((r) => r.userId === user.id)) {
       return json(
@@ -92,8 +101,8 @@ export async function DELETE(
   const target = reviews.find((r) => r.id === reviewId);
   if (!target) return json({ error: "Review not found." }, 404);
 
-  if (target.userId !== user.id && user.role !== "admin") {
-    return json({ error: "Not authorized to delete this review." }, 403);
+  if (target.userId !== user.id) {
+    return json({ error: "You can only delete your own review." }, 403);
   }
 
   await deleteReview(params.id, reviewId);

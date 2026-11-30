@@ -12,3 +12,8 @@ export function formatRelativeDate(isoString: string): string {
   const days = Math.floor(hours / 24);
   return `${days}d ago`;
 }
+
+/** Format a display name into a single-token @mention handle (e.g. "Reetik Sil" -> "ReetikSil"). */
+export function formatMentionHandle(name: string): string {
+  return name.replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 40);
+}

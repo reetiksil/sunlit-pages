@@ -18,11 +18,14 @@ import {
   Send,
   ShieldAlert,
   Star,
+  Trash2,
   User as UserIcon,
 } from "lucide-react";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { useBookshelfStore } from "@/stores/useBookshelfStore";
 import {
+  deleteComment,
+  editComment,
   getAllBooks,
   getUserNotifications,
   getUserProfile,
@@ -30,6 +33,7 @@ import {
   postComment,
   updateUserProfile,
 } from "@/services/api";
+import { formatMentionHandle } from "@/lib/utils";
 import type { AdminUserComment } from "@/types";
 
 type ProfileTab = "info" | "library" | "comments" | "reviews" | "notifications";
@@ -50,6 +54,9 @@ function ProfileContent() {
   const [replyingComment, setReplyingComment] = useState<AdminUserComment | null>(null);
   const [replyText, setReplyText] = useState("");
   const [replyError, setReplyError] = useState<string | null>(null);
+  const [editingComment, setEditingComment] = useState<AdminUserComment | null>(null);
+  const [editCommentText, setEditCommentText] = useState("");
+  const [commentActionError, setCommentActionError] = useState<string | null>(null);
   const [extraComments, setExtraComments] = useState<AdminUserComment[]>([]);
   const [loadingMore, setLoadingMore] = useState(false);
 
@@ -125,6 +132,35 @@ function ProfileContent() {
     },
     onError: (e: unknown) => {
       setReplyError(e instanceof Error ? e.message : "Could not post reply.");
+    },
+  });
+
+  const editMyCommentMutation = useMutation({
+    mutationFn: ({ c, text }: { c: AdminUserComment; text: string }) =>
+      editComment(c.targetType, c.targetId, c.id, text),
+    onSuccess: (updated) => {
+      setEditingComment(null);
+      setEditCommentText("");
+      setCommentActionError(null);
+      setExtraComments((prev) => prev.map((item) => (item.id === updated.id ? { ...item, content: updated.content } : item)));
+      queryClient.invalidateQueries({ queryKey: ["user-profile"] });
+      queryClient.invalidateQueries({ queryKey: ["comments"] });
+    },
+    onError: (e: unknown) => {
+      setCommentActionError(e instanceof Error ? e.message : "Could not edit comment.");
+    },
+  });
+
+  const deleteMyCommentMutation = useMutation({
+    mutationFn: (c: AdminUserComment) => deleteComment(c.targetType, c.targetId, c.id),
+    onSuccess: (_res, deleted) => {
+      setCommentActionError(null);
+      setExtraComments((prev) => prev.filter((item) => item.id !== deleted.id));
+      queryClient.invalidateQueries({ queryKey: ["user-profile"] });
+      queryClient.invalidateQueries({ queryKey: ["comments"] });
+    },
+    onError: (e: unknown) => {
+      setCommentActionError(e instanceof Error ? e.message : "Could not delete comment.");
     },
   });
 
@@ -296,6 +332,10 @@ function ProfileContent() {
                     <dd className="col-span-2 font-semibold text-text">{u.name}</dd>
                   </div>
                   <div className="grid grid-cols-3 py-2.5">
+                    <dt className="text-text-muted font-medium">Mention Handle</dt>
+                    <dd className="col-span-2 font-mono text-xs text-primary">@{formatMentionHandle(u.name)}</dd>
+                  </div>
+                  <div className="grid grid-cols-3 py-2.5">
                     <dt className="text-text-muted font-medium">Role</dt>
                     <dd className="col-span-2 capitalize text-text">{u.role}</dd>
                   </div>
@@ -459,12 +499,17 @@ function ProfileContent() {
         </div>
       )}
 
-      {/* TAB 3: USER COMMENTS (WITH INLINE REPLY) */}
+      {/* TAB 3: USER COMMENTS (WITH EDIT, DELETE & INLINE REPLY) */}
       {tab === "comments" && (
         <div className="card p-6 border border-border space-y-4">
           <h2 className="font-serif text-lg font-bold flex items-center gap-2 border-b border-border/60 pb-3">
             <MessageSquare className="h-4 w-4 text-primary" /> My Comments ({profileData.comments.total})
           </h2>
+          {commentActionError && (
+            <p role="alert" className="rounded-xl border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger">
+              {commentActionError}
+            </p>
+          )}
           {combinedComments.length === 0 ? (
             <p className="text-xs text-text-muted italic py-6 text-center">
               You haven&apos;t posted any comments yet.
@@ -481,11 +526,85 @@ function ProfileContent() {
                     ) : (
                       <span className="font-semibold text-text">{c.targetLabel || c.targetId}</span>
                     )}
-                    <span className="text-[11px] text-text-muted">
-                      {new Date(c.createdAt).toLocaleDateString()}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] text-text-muted">
+                        {new Date(c.createdAt).toLocaleDateString()}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCommentActionError(null);
+                          if (editingComment?.id === c.id) {
+                            setEditingComment(null);
+                            setEditCommentText("");
+                          } else {
+                            setEditingComment(c);
+                            setEditCommentText(c.content);
+                          }
+                        }}
+                        className="p-1 rounded text-text-muted hover:text-text hover:bg-surface-soft"
+                        title="Edit comment"
+                        aria-label="Edit comment"
+                      >
+                        <Edit3 className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={deleteMyCommentMutation.isPending}
+                        onClick={() => {
+                          if (window.confirm("Remove this comment?")) {
+                            deleteMyCommentMutation.mutate(c);
+                          }
+                        }}
+                        className="p-1 rounded text-danger hover:bg-danger/10"
+                        title="Delete comment"
+                        aria-label="Delete comment"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
-                  <p className="text-sm text-text whitespace-pre-line break-words">{c.content}</p>
+                  {editingComment?.id === c.id ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (editCommentText.trim().length < 2) return;
+                        editMyCommentMutation.mutate({ c, text: editCommentText.trim() });
+                      }}
+                      className="space-y-2 pt-1"
+                    >
+                      <textarea
+                        rows={2}
+                        required
+                        minLength={2}
+                        maxLength={1500}
+                        value={editCommentText}
+                        onChange={(e) => setEditCommentText(e.target.value)}
+                        className="w-full rounded-xl border border-border bg-bg px-3 py-2 text-xs text-text focus:outline-none focus:ring-2 focus:ring-primary/50"
+                      />
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingComment(null);
+                            setEditCommentText("");
+                          }}
+                          className="btn btn-ghost btn-sm text-xs"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={editMyCommentMutation.isPending}
+                          className="btn btn-primary btn-sm text-xs"
+                        >
+                          {editMyCommentMutation.isPending ? "Saving…" : "Save Edit"}
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <p className="text-sm text-text whitespace-pre-line break-words">{c.content}</p>
+                  )}
                   <div className="flex items-center justify-between text-xs text-text-muted pt-1">
                     <div className="flex items-center gap-3">
                       <span>👍 {c.likeCount}</span>
@@ -531,7 +650,7 @@ function ProfileContent() {
                         maxLength={1500}
                         value={replyText}
                         onChange={(e) => setReplyText(e.target.value)}
-                        placeholder="Write a follow-up reply…"
+                        placeholder="Write a follow-up reply (mention with @FirstLast, e.g. @ReetikSil)…"
                         className="w-full rounded-xl border border-border bg-bg px-3 py-2 text-xs text-text focus:outline-none focus:ring-2 focus:ring-primary/50"
                       />
                       {replyError && (

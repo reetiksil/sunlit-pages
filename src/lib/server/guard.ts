@@ -37,7 +37,13 @@ export async function attachSession(res: NextResponse, user: StoredUser): Promis
 }
 
 export function clearSession(res: NextResponse): NextResponse {
-  res.cookies.set(SESSION_COOKIE, "", { httpOnly: true, sameSite: "lax", path: "/", maxAge: 0 });
+  res.cookies.set(SESSION_COOKIE, "", {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: 0,
+  });
   return res;
 }
 

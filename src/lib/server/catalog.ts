@@ -142,13 +142,35 @@ function mapSupabaseBook(r: SupabaseBookRow): Book {
   };
 }
 
+function normalizeChapterContent(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw.map((item) => (typeof item === "string" ? item : String(item ?? ""))).filter(Boolean);
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    if (trimmed.startsWith("[")) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) {
+          return parsed.map((item) => (typeof item === "string" ? item : String(item ?? ""))).filter(Boolean);
+        }
+      } catch {
+        // Fall through to plain paragraph splitting
+      }
+    }
+    return trimmed.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+  }
+  return [];
+}
+
 function mapSupabaseChapter(r: SupabaseChapterRow): Chapter {
   return {
     id: r.id,
     bookId: r.book_id,
     number: Number(r.number),
     title: r.title,
-    content: Array.isArray(r.content) ? r.content : [],
+    content: normalizeChapterContent(r.content),
     wordCount: Number(r.word_count ?? 0),
     status: r.status ?? "published",
     publishedAt: r.published_at,
@@ -277,6 +299,42 @@ export async function ensureSupabaseCatalogSeeded(): Promise<void> {
             { onConflict: "id", ignoreDuplicates: true }
           );
           if (cErr) throw new Error(`chapters seed failed: ${cErr.message}`);
+        }
+      } else {
+        // Backfill seed chapters if books already exist in Supabase but chapter prose is empty or missing
+        const allSeedChapters = Object.values(SEED_CHAPTERS).flat();
+        const seedById = new Map(allSeedChapters.map((c) => [c.id, c]));
+        const { data: existingChRows, error: chCheckErr } = await supabaseAdmin
+          .from("chapters")
+          .select("id, content");
+        if (!chCheckErr && existingChRows) {
+          const existingMap = new Map(
+            (existingChRows as Array<{ id: string; content: unknown }>).map((row) => [row.id, normalizeChapterContent(row.content)])
+          );
+          const chaptersToBackfill = allSeedChapters.filter((seedCh) => {
+            const current = existingMap.get(seedCh.id);
+            return !current || current.length === 0;
+          });
+          if (chaptersToBackfill.length > 0) {
+            for (let i = 0; i < chaptersToBackfill.length; i += 100) {
+              const chunk = chaptersToBackfill.slice(i, i + 100).map((seed) => ({
+                id: seed.id,
+                book_id: seed.bookId,
+                number: seed.number,
+                title: seed.title,
+                content: seed.content,
+                word_count: seed.wordCount,
+                status: seed.status,
+                published_at: seed.publishedAt,
+              }));
+              const { error: backfillErr } = await supabaseAdmin
+                .from("chapters")
+                .upsert(chunk, { onConflict: "id" });
+              if (backfillErr) {
+                throw new Error(`chapters backfill failed: ${backfillErr.message}`);
+              }
+            }
+          }
         }
       }
 

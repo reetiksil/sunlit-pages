@@ -660,6 +660,62 @@ export async function addComment(input: {
   });
 }
 
+export async function updateComment(
+  targetType: CommentTargetType,
+  targetId: string,
+  commentId: string,
+  requesterId: string,
+  content: string
+): Promise<{ status: "updated"; comment: Comment } | { status: "not_found" } | { status: "forbidden" }> {
+  if (supabaseAdmin) {
+    const { data: existing, error: fetchErr } = await supabaseAdmin
+      .from("comments")
+      .select("id, user_id")
+      .eq("id", commentId)
+      .eq("target_type", targetType)
+      .eq("target_id", targetId)
+      .maybeSingle();
+
+    if (fetchErr) {
+      console.error("[Supabase] updateComment lookup error:", fetchErr.message);
+      throw new Error("Could not update comment.");
+    }
+    if (!existing) return { status: "not_found" };
+    if ((existing as { user_id: string }).user_id !== requesterId) {
+      return { status: "forbidden" };
+    }
+
+    const { data, error } = await supabaseAdmin
+      .from("comments")
+      .update({ content })
+      .eq("id", commentId)
+      .select("id, target_type, target_id, parent_id, user_id, user_name, content, created_at")
+      .single();
+
+    if (error || !data) {
+      console.error("[Supabase] updateComment error:", error?.message);
+      throw new Error("Could not update comment.");
+    }
+
+    const summary = await getReactionSummary("comment", commentId, requesterId);
+    return { status: "updated", comment: mapSupabaseComment(data as SupabaseCommentRow, summary) };
+  }
+
+  return mutate((s) => {
+    const key = targetKey(targetType, targetId);
+    const list = s.comments[key];
+    if (!list) return { status: "not_found" };
+
+    const item = list.find((c) => c.id === commentId);
+    if (!item) return { status: "not_found" };
+    if (item.userId !== requesterId) return { status: "forbidden" };
+
+    item.content = content;
+    const summary = computeSummary(s.reactions[targetKey("comment", commentId)], requesterId);
+    return { status: "updated", comment: { ...item, ...summary } };
+  });
+}
+
 export async function deleteComment(
   targetType: CommentTargetType,
   targetId: string,

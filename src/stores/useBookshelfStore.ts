@@ -4,6 +4,7 @@ import { persist } from "zustand/middleware";
 import { ReadingProgress, ShelfCategory } from "@/types";
 
 interface BookshelfState {
+  ownerId: string | null;
   shelf: Record<string, ShelfCategory>; // bookId -> category
   progress: Record<string, ReadingProgress>; // bookId -> progress
   serverSyncEnabled: boolean;
@@ -15,8 +16,8 @@ interface BookshelfState {
     totalChapters: number;
     scrollPercentage: number;
   }) => void;
-  syncWithServer: () => Promise<void>;
-  resetLocalShelf: () => void;
+  syncWithServer: (userId: string) => Promise<void>;
+  resetLocalShelf: (nextOwnerId?: string | null) => void;
 }
 
 let syncTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -27,12 +28,20 @@ function cancelScheduledSync() {
   }
 }
 
+function clearLegacyStorageOnce() {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem("sunlit-bookshelf-store");
+  } catch {}
+}
+
 function scheduleServerSync(
   shelf: Record<string, ShelfCategory>,
   progress: Record<string, ReadingProgress>,
-  enabled: boolean
+  enabled: boolean,
+  ownerId: string | null
 ) {
-  if (!enabled || typeof window === "undefined") return;
+  if (!enabled || !ownerId || typeof window === "undefined") return;
   cancelScheduledSync();
   syncTimeout = setTimeout(async () => {
     try {
@@ -49,36 +58,42 @@ function scheduleServerSync(
 export const useBookshelfStore = create<BookshelfState>()(
   persist(
     (set, get) => ({
+      ownerId: null,
       shelf: {},
       progress: {},
       serverSyncEnabled: false,
-      resetLocalShelf: () => {
+      resetLocalShelf: (nextOwnerId = null) => {
+        clearLegacyStorageOnce();
         cancelScheduledSync();
-        set({ shelf: {}, progress: {}, serverSyncEnabled: false });
+        set({ ownerId: nextOwnerId, shelf: {}, progress: {}, serverSyncEnabled: false });
       },
-      syncWithServer: async () => {
+      syncWithServer: async (userId: string) => {
+        clearLegacyStorageOnce();
         try {
           const res = await fetch("/api/user/bookshelf", {
             credentials: "same-origin",
             cache: "no-store",
           });
-          if (res.ok) {
-            const data = await res.json();
-            if (data?.initialized) {
-              set((state) => ({
-                shelf: data.shelf || {},
-                progress: { ...state.progress, ...(data.progress || {}) },
-                serverSyncEnabled: true,
-              }));
-            } else {
-              const current = get();
-              const hasLocal =
-                Object.keys(current.shelf).length > 0 || Object.keys(current.progress).length > 0;
-              set({ serverSyncEnabled: true });
-              if (hasLocal) {
-                scheduleServerSync(current.shelf, current.progress, true);
-              }
-            }
+          if (!res.ok) return;
+          const data = await res.json();
+          const current = get();
+          const sameOwner = current.ownerId === userId;
+
+          if (data?.initialized) {
+            set({
+              ownerId: userId,
+              shelf: data.shelf || {},
+              progress: sameOwner ? { ...current.progress, ...(data.progress || {}) } : { ...(data.progress || {}) },
+              serverSyncEnabled: true,
+            });
+          } else {
+            // Newly registered or uninitialized accounts must never inherit leftover browser shelf data
+            set({
+              ownerId: userId,
+              shelf: sameOwner ? current.shelf : {},
+              progress: sameOwner ? current.progress : {},
+              serverSyncEnabled: true,
+            });
           }
         } catch {}
       },
@@ -87,7 +102,7 @@ export const useBookshelfStore = create<BookshelfState>()(
           const next = { ...state.shelf };
           if (!category) delete next[bookId];
           else next[bookId] = category;
-          scheduleServerSync(next, state.progress, state.serverSyncEnabled);
+          scheduleServerSync(next, state.progress, state.serverSyncEnabled, state.ownerId);
           return { shelf: next };
         }),
       updateProgress: ({ bookId, bookSlug, chapterNumber, totalChapters, scrollPercentage }) =>
@@ -113,7 +128,7 @@ export const useBookshelfStore = create<BookshelfState>()(
             },
           };
 
-          scheduleServerSync(nextShelf, nextProgress, state.serverSyncEnabled);
+          scheduleServerSync(nextShelf, nextProgress, state.serverSyncEnabled, state.ownerId);
 
           return {
             shelf: nextShelf,
@@ -122,8 +137,13 @@ export const useBookshelfStore = create<BookshelfState>()(
         }),
     }),
     {
-      name: "sunlit-bookshelf-store",
-      partialize: (state) => ({ shelf: state.shelf, progress: state.progress }),
+      name: "sunlit-bookshelf-store-v2",
+      version: 2,
+      partialize: (state) => ({
+        ownerId: state.ownerId,
+        shelf: state.shelf,
+        progress: state.progress,
+      }),
     }
   )
 );

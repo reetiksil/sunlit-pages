@@ -580,6 +580,10 @@ export async function updateUserProfile(
       .select(USER_COLS)
       .maybeSingle();
     if (error || !data) return null;
+    await Promise.all([
+      supabaseAdmin.from("comments").update({ user_name: cleanName }).eq("user_id", id),
+      supabaseAdmin.from("reviews").update({ user_name: cleanName }).eq("user_id", id),
+    ]);
     return toPublicUser(mapSupabaseUser(data as SupabaseUserRow));
   }
 

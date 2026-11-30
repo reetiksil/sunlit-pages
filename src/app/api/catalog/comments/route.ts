@@ -2,24 +2,35 @@ import { NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { z } from "zod";
 import { getCurrentUser, json, sameOriginOrReject } from "@/lib/server/guard";
-import { addComment, deleteComment, getCommentById, listComments } from "@/lib/server/engagement";
+import { addComment, deleteComment, getCommentById, listComments, updateComment } from "@/lib/server/engagement";
 import { resolveCommentTargets } from "@/lib/server/catalog";
 import { createNotifications, type CreateNotificationInput } from "@/lib/server/notifications";
 import { listUsers } from "@/lib/server/users";
 import { clientIp, rateLimitCheck } from "@/lib/server/rateLimit";
+import { formatMentionHandle } from "@/lib/utils";
 import type { CommentTargetType } from "@/types";
 
 export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
+
+const commentContentSchema = z
+  .string()
+  .trim()
+  .min(2, "Comment must be at least 2 characters.")
+  .max(1500, "Comment must be 1,500 characters or fewer.");
 
 const createCommentSchema = z.object({
   targetType: z.enum(["book", "chapter"]),
   targetId: z.string().trim().min(1).max(120),
   parentId: z.string().trim().min(1).max(120).optional().nullable(),
-  content: z
-    .string()
-    .trim()
-    .min(2, "Comment must be at least 2 characters.")
-    .max(1500, "Comment must be 1,500 characters or fewer."),
+  content: commentContentSchema,
+});
+
+const editCommentSchema = z.object({
+  targetType: z.enum(["book", "chapter"]),
+  targetId: z.string().trim().min(1).max(120),
+  commentId: z.string().trim().min(1).max(120),
+  content: commentContentSchema,
 });
 
 function rateLimitResponse(message: string, retryAfterSec: number) {
@@ -145,14 +156,8 @@ export async function POST(req: Request) {
         const allUsers = await listUsers();
         for (const candidate of allUsers) {
           if (notifiedIds.has(candidate.id)) continue;
-          const handle = candidate.name.replace(/\s+/g, "").toLowerCase();
-          const first = candidate.name.split(/\s+/)[0]?.toLowerCase() ?? "";
-          const emailPrefix = candidate.email.split("@")[0]?.toLowerCase() ?? "";
-          if (
-            mentionMatches.includes(handle) ||
-            mentionMatches.includes(first) ||
-            mentionMatches.includes(emailPrefix)
-          ) {
+          const handle = formatMentionHandle(candidate.name).toLowerCase();
+          if (handle.length >= 2 && mentionMatches.includes(handle)) {
             notifiedIds.add(candidate.id);
             notificationsToCreate.push({
               userId: candidate.id,
@@ -179,6 +184,39 @@ export async function POST(req: Request) {
     const message = err instanceof Error ? err.message : "Could not post comment.";
     return json({ error: message }, message.includes("busy") ? 503 : 500);
   }
+}
+
+export async function PATCH(req: Request) {
+  const blocked = sameOriginOrReject(req);
+  if (blocked) return blocked;
+
+  const user = await getCurrentUser();
+  if (!user) return json({ error: "Authentication required." }, 401);
+  if (user.isBanned) return json({ error: "Your account is not permitted to edit comments." }, 403);
+
+  const body = await req.json().catch(() => null);
+  const parsed = editCommentSchema.safeParse(body);
+  if (!parsed.success) return json({ error: parsed.error.issues[0].message }, 400);
+
+  const editLimit = rateLimitCheck(`comment-edit:${user.id}`, 10, 60_000);
+  if (!editLimit.allowed) {
+    return rateLimitResponse(
+      `Too many edits right now. Try again in ${editLimit.retryAfterSec}s.`,
+      editLimit.retryAfterSec
+    );
+  }
+
+  const outcome = await updateComment(
+    parsed.data.targetType,
+    parsed.data.targetId,
+    parsed.data.commentId,
+    user.id,
+    parsed.data.content
+  );
+
+  if (outcome.status === "not_found") return json({ error: "Comment not found." }, 404);
+  if (outcome.status === "forbidden") return json({ error: "You can only edit your own comment." }, 403);
+  return json(outcome.comment);
 }
 
 export async function DELETE(req: Request) {
