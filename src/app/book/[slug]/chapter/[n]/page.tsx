@@ -44,7 +44,7 @@ export default function ChapterReaderPage() {
   const scrollRef = useRef(0);
 
   const { resolvedTheme, setTheme } = useTheme();
-  const isNight = settings.theme === "night" || settings.theme === "true-dark" || resolvedTheme === "dark";
+  const isNight = settings.theme === "night" || settings.theme === "true-dark";
 
   // Sync reader theme onto html root so body and portals inherit CSS variables
   useEffect(() => {

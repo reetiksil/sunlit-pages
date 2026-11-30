@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import {
   Fraunces,
   DM_Sans,
@@ -38,6 +38,17 @@ export const metadata: Metadata = {
     template: `%s | ${siteConfig.name}`,
   },
   description: siteConfig.description,
+  icons: {
+    icon: "/icon.svg",
+    shortcut: "/icon.svg",
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#FFF9EF" },
+    { media: "(prefers-color-scheme: dark)", color: "#141B2D" },
+  ],
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -53,7 +64,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <AmbientBackground />
           <Header />
           <FeatureAnnouncementPopup />
-          <main id="main-content" tabIndex={-1} className="page-in flex-1 outline-none">
+          <main id="main-content" tabIndex={-1} className="flex-1 outline-none">
             {children}
           </main>
           <Footer />

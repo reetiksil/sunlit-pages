@@ -4,9 +4,10 @@ import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { Bug, ExternalLink, Loader2, Mail, Send, Star, X } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import { siteConfig } from "@/config/site";
 import { useAuthStore } from "@/stores/useAuthStore";
-import { reportAppIssue, sendContactMessage } from "@/services/api";
+import { getGithubRepoStars, reportAppIssue, sendContactMessage } from "@/services/api";
 
 export function Footer() {
   const user = useAuthStore((s) => s.user);
@@ -46,6 +47,13 @@ export function Footer() {
   }, [user]);
 
   const isAdmin = mounted && user?.role === "admin";
+  const { data: repoStats } = useQuery({
+    queryKey: ["github-repo-stars"],
+    queryFn: getGithubRepoStars,
+    enabled: mounted && !isAdmin,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
 
   const handleContactSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -210,10 +218,15 @@ export function Footer() {
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-2 rounded-xl border border-border/80 bg-surface/75 px-3.5 py-2 text-xs font-medium text-text-muted hover:border-primary/50 hover:bg-surface-soft hover:text-text transition-all"
-                  title="Support Sunlit Pages by starring the GitHub repository"
+                  title="Star Sunlit Pages on GitHub"
                 >
                   <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400 shrink-0" />
                   <span>Star Repo</span>
+                  {typeof repoStats?.stars === "number" && (
+                    <span className="rounded-full bg-surface-soft px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-text">
+                      {repoStats.stars}
+                    </span>
+                  )}
                 </a>
               </div>
             </div>
@@ -235,11 +248,11 @@ export function Footer() {
             role="dialog"
             aria-modal="true"
             aria-label="Contact Developer"
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+            className="modal-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
             onClick={() => setContactOpen(false)}
           >
             <div
-              className="card w-full max-w-lg p-6 sm:p-8 space-y-5 shadow-2xl max-h-[90vh] overflow-y-auto"
+              className="modal-panel-in card w-full max-w-lg p-6 sm:p-8 space-y-5 shadow-2xl max-h-[90vh] overflow-y-auto"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-start justify-between border-b border-border/60 pb-3">
@@ -353,11 +366,11 @@ export function Footer() {
             role="dialog"
             aria-modal="true"
             aria-label="Report an Issue"
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+            className="modal-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
             onClick={() => setReportOpen(false)}
           >
             <div
-              className="card w-full max-w-lg p-6 sm:p-8 space-y-5 shadow-2xl max-h-[90vh] overflow-y-auto"
+              className="modal-panel-in card w-full max-w-lg p-6 sm:p-8 space-y-5 shadow-2xl max-h-[90vh] overflow-y-auto"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-start justify-between border-b border-border/60 pb-3">

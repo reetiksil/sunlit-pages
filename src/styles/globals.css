@@ -134,9 +134,9 @@
     height: 2.9rem; padding: 0 1.4rem; border-radius: 999px;
     font-size: .8rem; font-weight: 650; letter-spacing: .01em; line-height: 1;
     border: 1px solid transparent; cursor: pointer; white-space: nowrap;
-    transition: transform .18s cubic-bezier(.22,1,.36,1), box-shadow .2s, background-color .2s, border-color .2s;
+    transition: transform .22s cubic-bezier(.22,1,.36,1), box-shadow .24s cubic-bezier(.22,1,.36,1), background-color .22s ease, border-color .22s ease, color .22s ease, opacity .2s ease;
   }
-  .btn:active { transform: translateY(1px) scale(.985); }
+  .btn:active:not(:disabled) { transform: translateY(1px) scale(.975); }
   .btn:disabled { cursor: not-allowed; }
   .btn-primary {
     background: var(--primary); color: var(--primary-fg);
@@ -152,10 +152,10 @@
   .icon-btn {
     display: inline-flex; align-items: center; justify-content: center;
     width: 2.5rem; height: 2.5rem; border-radius: 999px; border: 1px solid var(--border); background: transparent;
-    color: inherit; transition: background-color .2s, transform .18s;
+    color: inherit; transition: background-color .22s cubic-bezier(.22,1,.36,1), border-color .22s ease, transform .2s cubic-bezier(.22,1,.36,1);
   }
   .icon-btn:hover { background: var(--surface-soft); }
-  .icon-btn:active { transform: scale(.94); }
+  .icon-btn:active { transform: scale(.93); }
   .btn-reader { background: transparent; color: var(--reader-text); border-color: var(--reader-border); }
   .btn-reader:hover:not(:disabled) { background: color-mix(in srgb, var(--reader-text) 8%, transparent); }
   .icon-btn-reader { color: var(--reader-text); border-color: var(--reader-border); }
@@ -266,15 +266,23 @@
   .menu-item-selected { background: color-mix(in srgb, var(--primary) 30%, transparent); }
 
   /* motion */
-  .drawer-in { animation: drawer-up .32s cubic-bezier(.22,1,.36,1) both; }
+  .drawer-in { animation: drawer-up .34s cubic-bezier(.22,1,.36,1) both; }
   @media (min-width: 640px) { .drawer-in { animation-name: drawer-right; } }
-  .drawer-in-left { animation: drawer-left .3s cubic-bezier(.22,1,.36,1) both; }
-  .menu-in { animation: menu-pop .16s ease-out both; transform-origin: top left; }
-  .page-in { animation: page-in .35s ease-out backwards; }
-  @keyframes drawer-up { from { transform: translateY(24px); opacity: 0; } }
-  @keyframes drawer-right { from { transform: translateX(24px); opacity: 0; } }
-  @keyframes drawer-left { from { transform: translateX(-24px); opacity: 0; } }
-  @keyframes menu-pop { from { transform: scale(.96) translateY(-4px); opacity: 0; } }
+  .drawer-in-left { animation: drawer-left .32s cubic-bezier(.22,1,.36,1) both; }
+  .menu-in { animation: menu-pop .22s cubic-bezier(.22,1,.36,1) both; transform-origin: top left; }
+  .menu-in-right { animation: menu-pop .22s cubic-bezier(.22,1,.36,1) both; transform-origin: top right; }
+  .modal-backdrop-in { animation: backdrop-fade .22s cubic-bezier(.22,1,.36,1) both; }
+  .modal-panel-in { animation: modal-rise .26s cubic-bezier(.22,1,.36,1) both; }
+  .page-in { animation: page-in .32s cubic-bezier(.22,1,.36,1) backwards; }
+  .route-fade-in { animation: page-in .24s cubic-bezier(.22,1,.36,1) both; }
+  .route-slide-in { animation: route-slide .26s cubic-bezier(.22,1,.36,1) both; }
+  @keyframes drawer-up { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+  @keyframes drawer-right { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+  @keyframes drawer-left { from { transform: translateX(-24px); opacity: 0; } to { transform: none; opacity: 1; } }
+  @keyframes menu-pop { from { transform: scale(.96) translateY(-6px); opacity: 0; } to { transform: none; opacity: 1; } }
+  @keyframes backdrop-fade { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes modal-rise { from { transform: translate3d(0, 12px, 0) scale(.97); opacity: 0; } to { transform: none; opacity: 1; } }
+  @keyframes route-slide { from { transform: translate3d(0, 6px, 0); opacity: 0; } to { transform: none; opacity: 1; } }
   @keyframes page-in { from { opacity: 0; } to { opacity: 1; } }
 }
 

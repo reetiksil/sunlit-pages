@@ -4,9 +4,11 @@ import React, { useEffect, useState } from "react";
 import { useTheme } from "next-themes";
 import { Sun, Moon } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
+import { useReaderStore } from "@/stores/useReaderStore";
 
 export function ThemeToggle() {
   const { resolvedTheme, setTheme } = useTheme();
+  const updateReaderSettings = useReaderStore((s) => s.updateSettings);
   const [mounted, setMounted] = useState(false);
   const [announcement, setAnnouncement] = useState("");
 
@@ -14,6 +16,10 @@ export function ThemeToggle() {
 
   const toggleTheme = (e: React.MouseEvent<HTMLButtonElement>) => {
     const nextTheme = resolvedTheme === "dark" ? "light" : "dark";
+    const apply = () => {
+      setTheme(nextTheme);
+      updateReaderSettings({ theme: nextTheme === "dark" ? "night" : "day" });
+    };
     setAnnouncement(
       nextTheme === "dark" ? "Switched to calm twilight night mode" : "Switched to sunny morning day mode"
     );
@@ -23,7 +29,7 @@ export function ThemeToggle() {
     };
 
     if (!doc.startViewTransition || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      setTheme(nextTheme);
+      apply();
       return;
     }
 
@@ -32,7 +38,7 @@ export function ThemeToggle() {
     const endRadius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
 
     const transition = doc.startViewTransition(() => {
-      setTheme(nextTheme);
+      apply();
     });
 
     transition.ready.then(() => {

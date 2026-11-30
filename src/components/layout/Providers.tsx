@@ -1,10 +1,57 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { ThemeProvider } from "next-themes";
+import { usePathname } from "next/navigation";
+import { ThemeProvider, useTheme } from "next-themes";
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { AUTH_SYNC_STORAGE_KEY, useAuthStore } from "@/stores/useAuthStore";
 import { useBookshelfStore } from "@/stores/useBookshelfStore";
+import { useReaderStore } from "@/stores/useReaderStore";
+import { THEME_OPTIONS } from "@/lib/readerStyle";
+
+function ThemeChromeSync() {
+  const pathname = usePathname();
+  const { resolvedTheme } = useTheme();
+  const readerTheme = useReaderStore((s) => s.settings.theme);
+  const syncSiteTheme = useReaderStore((s) => s.syncSiteTheme);
+
+  // Ensure reader default (day/night) stays aligned with the overall website theme
+  useEffect(() => {
+    if (resolvedTheme === "dark" || resolvedTheme === "light") {
+      syncSiteTheme(resolvedTheme === "dark");
+    }
+  }, [resolvedTheme, syncSiteTheme]);
+
+  // Extend the active theme to browser tab/address-bar theme-color & native color-scheme
+  useEffect(() => {
+    const isChapterView = pathname.includes("/chapter/");
+    const readerOpt = THEME_OPTIONS.find((t) => t.value === readerTheme);
+
+    let activeColor = resolvedTheme === "dark" ? "#141B2D" : "#FFF9EF";
+    let isDarkColor = resolvedTheme === "dark";
+
+    if (isChapterView && readerOpt) {
+      activeColor = readerOpt.bg;
+      isDarkColor = readerTheme === "night" || readerTheme === "true-dark";
+    }
+
+    document.documentElement.style.colorScheme = isDarkColor ? "dark" : "light";
+
+    let meta = document.querySelector('meta[name="theme-color"][data-sunlit-theme="true"]');
+    if (!meta) {
+      document
+        .querySelectorAll('meta[name="theme-color"]')
+        .forEach((m) => m.remove());
+      meta = document.createElement("meta");
+      meta.setAttribute("name", "theme-color");
+      meta.setAttribute("data-sunlit-theme", "true");
+      document.head.appendChild(meta);
+    }
+    meta.setAttribute("content", activeColor);
+  }, [resolvedTheme, readerTheme, pathname]);
+
+  return null;
+}
 
 function AuthBootstrap() {
   const queryClient = useQueryClient();
@@ -79,6 +126,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false} disableTransitionOnChange={false}>
       <QueryClientProvider client={queryClient}>
+        <ThemeChromeSync />
         <AuthBootstrap />
         {children}
       </QueryClientProvider>

@@ -116,8 +116,8 @@ export function RequestBookModal({ isOpen, onClose }: RequestBookModalProps) {
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="card w-full max-w-lg p-6 sm:p-8 space-y-5 border border-primary/30 shadow-2xl relative max-h-[90vh] overflow-y-auto">
+    <div className="modal-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+      <div className="modal-panel-in card w-full max-w-lg p-6 sm:p-8 space-y-5 border border-primary/30 shadow-2xl relative max-h-[90vh] overflow-y-auto">
         <button
           type="button"
           onClick={onClose}

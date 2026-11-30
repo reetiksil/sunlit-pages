@@ -102,7 +102,7 @@ function Slider({
 
 export function ReaderSettingsDrawer({ open, onClose }: Props) {
   const { settings, updateSettings, resetSettings } = useReaderStore();
-  const { setTheme } = useTheme();
+  const { resolvedTheme, setTheme } = useTheme();
   const panelRef = useRef<HTMLElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const wasOpenRef = useRef(false);
@@ -281,7 +281,16 @@ export function ReaderSettingsDrawer({ open, onClose }: Props) {
             The lantern warmed the quiet room, and every page turned like a small sunrise.
           </p>
 
-          <button type="button" onClick={resetSettings} className="btn btn-ghost w-full">
+          <button
+            type="button"
+            onClick={() => {
+              resetSettings();
+              if (resolvedTheme === "dark") {
+                updateSettings({ theme: "night" });
+              }
+            }}
+            className="btn btn-ghost w-full"
+          >
             <RotateCcw className="h-3.5 w-3.5" /> Reset typography
           </button>
         </div>

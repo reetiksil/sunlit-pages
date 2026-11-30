@@ -195,11 +195,11 @@ export function FeatureAnnouncementPopup() {
       role="dialog"
       aria-modal="true"
       aria-labelledby="feature-popup-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+      className="modal-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
       onClick={() => setActiveFeature(null)}
     >
       <div
-        className="card w-full max-w-lg p-6 sm:p-7 space-y-4 shadow-2xl border border-primary/40 max-h-[90vh] overflow-y-auto"
+        className="modal-panel-in card w-full max-w-lg p-6 sm:p-7 space-y-4 shadow-2xl border border-primary/40 max-h-[90vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3 border-b border-border/60 pb-3">

@@ -341,7 +341,7 @@ export function Header() {
             {menuOpen && (
               <div
                 id="desktop-more-menu"
-                className="menu-in card absolute right-0 top-12 z-50 hidden w-64 overflow-hidden p-2 shadow-2xl lg:block"
+                className="menu-in-right card absolute right-0 top-12 z-50 hidden w-64 overflow-hidden p-2 shadow-2xl lg:block"
               >
                 <p className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest text-text-muted">
                   Explore &amp; Tools

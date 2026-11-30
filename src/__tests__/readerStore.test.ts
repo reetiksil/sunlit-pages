@@ -31,4 +31,22 @@ describe("Reader Settings Store", () => {
     useReaderStore.getState().resetSettings();
     expect(useReaderStore.getState().settings).toEqual(DEFAULT_READER_SETTINGS);
   });
+
+  it("syncs default day/night theme with website theme until a specialty reader theme is selected", () => {
+    useReaderStore.getState().syncSiteTheme(true);
+    expect(useReaderStore.getState().settings.theme).toBe("night");
+
+    useReaderStore.getState().syncSiteTheme(false);
+    expect(useReaderStore.getState().settings.theme).toBe("day");
+
+    // Specialty theme detaches from automatic site theme override
+    useReaderStore.getState().updateSettings({ theme: "sepia" });
+    useReaderStore.getState().syncSiteTheme(true);
+    expect(useReaderStore.getState().settings.theme).toBe("sepia");
+
+    // Reset re-attaches automatic sync
+    useReaderStore.getState().resetSettings();
+    useReaderStore.getState().syncSiteTheme(true);
+    expect(useReaderStore.getState().settings.theme).toBe("night");
+  });
 });

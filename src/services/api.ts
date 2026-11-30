@@ -451,6 +451,9 @@ export const deleteCommentReport = (id: string) =>
     method: "DELETE",
   });
 
+export const getGithubRepoStars = () =>
+  request<{ stars: number | null; repoUrl: string }>("/api/github/stars");
+
 export const getAdminAnalytics = () =>
   request<{
     summary: {

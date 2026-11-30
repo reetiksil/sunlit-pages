@@ -41,14 +41,80 @@ function readDeepLinkFromLocation(): DeepLinkTarget {
   return { commentId, findUser, findText, scrollToSection };
 }
 
-function scrollElementIntoFocus(el: HTMLElement) {
+function computeCenteredScrollTop(el: HTMLElement): number {
   const rect = el.getBoundingClientRect();
   const headerOffset = 104;
+  const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
   const desiredTop =
     window.scrollY +
     rect.top -
     Math.max(headerOffset, (window.innerHeight - Math.min(rect.height, window.innerHeight * 0.55)) / 2);
-  window.scrollTo({ top: Math.max(0, desiredTop), behavior: "smooth" });
+  return Math.min(maxScroll, Math.max(0, desiredTop));
+}
+
+function easeInOutCubic(t: number): number {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+/**
+ * Single continuous cubic-eased rAF scroll toward `el`. Dynamically tracks minor
+ * height adjustments mid-flight without cancelling/restarting native smooth scroll.
+ */
+function smoothScrollToElement(el: HTMLElement): () => void {
+  const reducedMotion =
+    typeof window !== "undefined" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  const root = document.documentElement;
+  const prevBehavior = root.style.scrollBehavior;
+
+  if (reducedMotion) {
+    root.style.scrollBehavior = "auto";
+    window.scrollTo(0, computeCenteredScrollTop(el));
+    root.style.scrollBehavior = prevBehavior;
+    return () => undefined;
+  }
+
+  let rafId = 0;
+  let cancelled = false;
+  const startY = window.scrollY;
+  const initialTargetY = computeCenteredScrollTop(el);
+  const distance = Math.abs(initialTargetY - startY);
+  if (distance < 12) return () => undefined;
+
+  const duration = Math.min(820, Math.max(420, Math.round(distance * 0.28 + 320)));
+  let startTime: number | null = null;
+  root.style.scrollBehavior = "auto";
+
+  const cleanup = () => {
+    cancelled = true;
+    if (rafId) cancelAnimationFrame(rafId);
+    root.style.scrollBehavior = prevBehavior;
+    window.removeEventListener("wheel", cleanup);
+    window.removeEventListener("touchstart", cleanup);
+    window.removeEventListener("pointerdown", cleanup);
+  };
+
+  window.addEventListener("wheel", cleanup, { passive: true, once: true });
+  window.addEventListener("touchstart", cleanup, { passive: true, once: true });
+  window.addEventListener("pointerdown", cleanup, { passive: true, once: true });
+
+  const step = (now: number) => {
+    if (cancelled) return;
+    if (startTime === null) startTime = now;
+    const progress = Math.min(1, (now - startTime) / duration);
+    const liveTargetY = computeCenteredScrollTop(el);
+    const nextY = startY + (liveTargetY - startY) * easeInOutCubic(progress);
+    window.scrollTo(0, nextY);
+    if (progress < 1) {
+      rafId = requestAnimationFrame(step);
+    } else {
+      cleanup();
+    }
+  };
+
+  rafId = requestAnimationFrame(step);
+  return cleanup;
 }
 
 function CommentsUrlSync({ onUrlChange }: { onUrlChange: (target: DeepLinkTarget) => void }) {
@@ -382,49 +448,47 @@ export function CommentsSection({
     }
 
     let cancelled = false;
-    const timers: Array<ReturnType<typeof setTimeout>> = [];
-    const onUserScrollIntent = () => {
-      cancelled = true;
-    };
-    window.addEventListener("wheel", onUserScrollIntent, { passive: true, once: true });
-    window.addEventListener("touchstart", onUserScrollIntent, { passive: true, once: true });
+    let stopScrollAnimation: (() => void) | null = null;
+    let waitTimer: ReturnType<typeof setTimeout> | null = null;
+    let rafHandle = 0;
 
-    const attemptScroll = (allowHighlight: boolean) => {
-      if (cancelled) return false;
+    const runWhenTargetReady = (attempt = 0) => {
+      if (cancelled) return;
       const targetEl = resolvedCommentId
         ? document.getElementById(`comment-${resolvedCommentId}`)
         : deepLink.scrollToSection || deepLink.findText || deepLink.findUser
         ? sectionRef.current
         : null;
 
-      if (!targetEl) return false;
+      if (!targetEl) {
+        if (attempt < 8) {
+          waitTimer = setTimeout(() => runWhenTargetReady(attempt + 1), 80);
+        }
+        return;
+      }
 
       scrolledForKeyRef.current = scrollKey;
-      const rect = targetEl.getBoundingClientRect();
-      const isComfortablyVisible = rect.top >= 72 && rect.top <= window.innerHeight * 0.72;
-      if (!isComfortablyVisible) {
-        scrollElementIntoFocus(targetEl);
-      }
-
-      if (allowHighlight && resolvedCommentId) {
+      if (resolvedCommentId) {
         setActiveHighlightId(resolvedCommentId);
       }
-      return true;
+
+      // Let two paint frames settle layout before running a single continuous scroll curve
+      rafHandle = requestAnimationFrame(() => {
+        if (cancelled) return;
+        rafHandle = requestAnimationFrame(() => {
+          if (cancelled) return;
+          stopScrollAnimation = smoothScrollToElement(targetEl);
+        });
+      });
     };
 
-    // Immediate + follow-up passes handle slow reader/font layout shifts cleanly
-    [60, 260, 620].forEach((delay, idx) => {
-      timers.push(
-        setTimeout(() => {
-          attemptScroll(idx === 0);
-        }, delay)
-      );
-    });
+    waitTimer = setTimeout(() => runWhenTargetReady(0), 60);
 
     return () => {
-      window.removeEventListener("wheel", onUserScrollIntent);
-      window.removeEventListener("touchstart", onUserScrollIntent);
-      timers.forEach((t) => clearTimeout(t));
+      cancelled = true;
+      if (waitTimer) clearTimeout(waitTimer);
+      if (rafHandle) cancelAnimationFrame(rafHandle);
+      stopScrollAnimation?.();
     };
   }, [deepLink, isLoading, combinedComments]);
 
