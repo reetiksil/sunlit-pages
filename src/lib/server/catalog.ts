@@ -1,9 +1,10 @@
 import { promises as fs } from "fs";
 import path from "path";
 import { SEED_BOOKS, SEED_CHAPTERS, GENRES as SEED_GENRES } from "@/data/seed";
-import type { Book, Chapter, Genre, Review, ShelfCategory, ReadingProgress } from "@/types";
+import type { Book, Chapter, CommentTargetType, Genre, Review, ShelfCategory, ReadingProgress } from "@/types";
 import { dataDir } from "@/lib/server/users";
 import { deleteEngagementForTargets } from "@/lib/server/engagement";
+import { listAnnouncements } from "@/lib/server/announcements";
 import { postgrestQuote, supabaseAdmin } from "@/lib/supabase/admin";
 
 interface UserBookshelfData {
@@ -813,18 +814,39 @@ async function syncBookRatingFromSupabase(bookId: string): Promise<void> {
   await supabaseAdmin.from("books").update({ rating: avg }).eq("id", bookId);
 }
 
+export function buildCommentDeepLink(
+  targetType: CommentTargetType,
+  baseHref: string | undefined,
+  commentId: string
+): string | undefined {
+  if (!baseHref) return undefined;
+  const enc = encodeURIComponent(commentId);
+  const sep = baseHref.includes("?") ? "&" : "?";
+  return targetType === "book"
+    ? `${baseHref}${sep}tab=comments&comment=${enc}#comment-${commentId}`
+    : `${baseHref}${sep}comment=${enc}#comment-${commentId}`;
+}
+
 export async function resolveCommentTargets(
-  targets: Array<{ targetType: "book" | "chapter"; targetId: string }>
+  targets: Array<{ targetType: CommentTargetType; targetId: string }>
 ): Promise<Record<string, { label: string; href: string }>> {
-  const books = await listBooks();
+  const needsBooks = targets.some((t) => t.targetType === "book" || t.targetType === "chapter");
+  const needsAnnouncements = targets.some((t) => t.targetType === "announcement");
+
+  const [books, announcements] = await Promise.all([
+    needsBooks ? listBooks() : Promise.resolve([] as Book[]),
+    needsAnnouncements ? listAnnouncements() : Promise.resolve([]),
+  ]);
+
   const bookById = new Map(books.map((b) => [b.id, b]));
+  const announcementById = new Map(announcements.map((a) => [a.id, a]));
   const chapterById = new Map<string, { book: Book; chapter: Chapter }>();
 
-  if (supabaseAdmin) {
-    const chIds = Array.from(
-      new Set(targets.filter((t) => t.targetType === "chapter").map((t) => t.targetId))
-    );
-    if (chIds.length > 0) {
+  const chIds = Array.from(
+    new Set(targets.filter((t) => t.targetType === "chapter").map((t) => t.targetId))
+  );
+  if (chIds.length > 0) {
+    if (supabaseAdmin) {
       const { data } = await supabaseAdmin
         .from("chapters")
         .select("id, book_id, number, title, content, word_count, status, published_at")
@@ -833,14 +855,14 @@ export async function resolveCommentTargets(
         const book = bookById.get(row.book_id);
         if (book) chapterById.set(row.id, { book, chapter: mapSupabaseChapter(row) });
       }
-    }
-  } else {
-    const s = await load();
-    for (const [bookId, list] of Object.entries(s.chapters)) {
-      const book = bookById.get(bookId);
-      if (!book) continue;
-      for (const ch of list) {
-        chapterById.set(ch.id, { book, chapter: ch });
+    } else {
+      const s = await load();
+      for (const [bookId, list] of Object.entries(s.chapters)) {
+        const book = bookById.get(bookId);
+        if (!book) continue;
+        for (const ch of list) {
+          chapterById.set(ch.id, { book, chapter: ch });
+        }
       }
     }
   }
@@ -852,6 +874,14 @@ export async function resolveCommentTargets(
       const book = bookById.get(t.targetId) ?? books.find((b) => b.slug === t.targetId);
       if (book) {
         out[key] = { label: `Book: ${book.title}`, href: `/book/${book.slug}` };
+      }
+    } else if (t.targetType === "announcement") {
+      const ann = announcementById.get(t.targetId);
+      if (ann) {
+        out[key] = {
+          label: `Announcement: ${ann.title}`,
+          href: `/announcements?announcement=${encodeURIComponent(ann.id)}`,
+        };
       }
     } else {
       const match = chapterById.get(t.targetId);

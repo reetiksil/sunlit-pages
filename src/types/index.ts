@@ -139,7 +139,7 @@ export interface AppNotification {
 }
 
 export type ReactionType = "like" | "dislike";
-export type CommentTargetType = "book" | "chapter";
+export type CommentTargetType = "book" | "chapter" | "announcement";
 export type CommentSortOption = "newest" | "oldest" | "top";
 export type ReactionTargetType = "book" | "chapter" | "comment" | "review";
 
@@ -186,7 +186,7 @@ export interface Review {
   userReaction?: ReactionType | null;
 }
 
-export type AnnouncementPriority = "info" | "important" | "maintenance";
+export type AnnouncementPriority = "info" | "important" | "maintenance" | "feature";
 
 export interface Announcement {
   id: string;
@@ -196,6 +196,7 @@ export interface Announcement {
   pinned: boolean;
   authorId: string;
   authorName: string;
+  replyCount?: number;
   createdAt: string;
   updatedAt: string;
 }

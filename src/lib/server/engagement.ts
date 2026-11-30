@@ -516,6 +516,42 @@ export async function listComments(
   return paginateThreadsWithReplies(allEnriched, offset, limit, sort, highlightId);
 }
 
+/** Count total comments (including replies) per targetId for a given targetType. */
+export async function getCommentCountsByTargetIds(
+  targetType: CommentTargetType,
+  targetIds: string[]
+): Promise<Record<string, number>> {
+  const uniqueIds = Array.from(new Set(targetIds.filter(Boolean)));
+  if (uniqueIds.length === 0) return {};
+
+  if (supabaseAdmin) {
+    const out: Record<string, number> = {};
+    for (let i = 0; i < uniqueIds.length; i += 200) {
+      const { data, error } = await supabaseAdmin
+        .from("comments")
+        .select("target_id")
+        .eq("target_type", targetType)
+        .in("target_id", uniqueIds.slice(i, i + 200));
+      if (error) {
+        console.error("[Supabase] getCommentCountsByTargetIds error:", error.message);
+        continue;
+      }
+      for (const row of (data ?? []) as Array<{ target_id: string }>) {
+        out[row.target_id] = (out[row.target_id] ?? 0) + 1;
+      }
+    }
+    return out;
+  }
+
+  const s = await load();
+  const out: Record<string, number> = {};
+  for (const tid of uniqueIds) {
+    const list = s.comments[targetKey(targetType, tid)] ?? [];
+    if (list.length > 0) out[tid] = list.length;
+  }
+  return out;
+}
+
 /**
  * Paginated lookup of all comments posted by a specific user (used by Admin User Management).
  */
@@ -878,7 +914,7 @@ export async function deleteEngagementForTargets(
   if (uniqueIds.length === 0) return;
 
   if (supabaseAdmin) {
-    if (targetType === "book" || targetType === "chapter") {
+    if (targetType === "book" || targetType === "chapter" || targetType === "announcement") {
       for (let i = 0; i < uniqueIds.length; i += 200) {
         const chunk = uniqueIds.slice(i, i + 200);
         const { data: cRows } = await supabaseAdmin
@@ -917,7 +953,7 @@ export async function deleteEngagementForTargets(
   await mutate((s) => {
     for (const tid of uniqueIds) {
       const key = targetKey(targetType, tid);
-      if (targetType === "book" || targetType === "chapter") {
+      if (targetType === "book" || targetType === "chapter" || targetType === "announcement") {
         const comments = s.comments[key] ?? [];
         for (const c of comments) {
           delete s.reactions[targetKey("comment", c.id)];

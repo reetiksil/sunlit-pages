@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { z } from "zod";
 import { getCurrentUser, json, sameOriginOrReject } from "@/lib/server/guard";
+import { getAnnouncementById } from "@/lib/server/announcements";
 import { addComment, deleteComment, getCommentById, listComments, updateComment } from "@/lib/server/engagement";
-import { resolveCommentTargets } from "@/lib/server/catalog";
+import { buildCommentDeepLink, resolveCommentTargets } from "@/lib/server/catalog";
 import { createNotifications, type CreateNotificationInput } from "@/lib/server/notifications";
 import { listUsers } from "@/lib/server/users";
 import { clientIp, rateLimitCheck } from "@/lib/server/rateLimit";
@@ -20,18 +21,22 @@ const commentContentSchema = z
   .max(1500, "Comment must be 1,500 characters or fewer.");
 
 const createCommentSchema = z.object({
-  targetType: z.enum(["book", "chapter"]),
+  targetType: z.enum(["book", "chapter", "announcement"]),
   targetId: z.string().trim().min(1).max(120),
   parentId: z.string().trim().min(1).max(120).optional().nullable(),
   content: commentContentSchema,
 });
 
 const editCommentSchema = z.object({
-  targetType: z.enum(["book", "chapter"]),
+  targetType: z.enum(["book", "chapter", "announcement"]),
   targetId: z.string().trim().min(1).max(120),
   commentId: z.string().trim().min(1).max(120),
   content: commentContentSchema,
 });
+
+function isValidTargetType(value: string | null): value is CommentTargetType {
+  return value === "book" || value === "chapter" || value === "announcement";
+}
 
 function rateLimitResponse(message: string, retryAfterSec: number) {
   return NextResponse.json(
@@ -48,10 +53,10 @@ function rateLimitResponse(message: string, retryAfterSec: number) {
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
-  const targetType = searchParams.get("targetType") as CommentTargetType | null;
+  const targetType = searchParams.get("targetType");
   const targetId = searchParams.get("targetId")?.trim();
 
-  if (!targetType || (targetType !== "book" && targetType !== "chapter") || !targetId) {
+  if (!isValidTargetType(targetType) || !targetId) {
     return json({ error: "Valid targetType and targetId are required." }, 400);
   }
 
@@ -113,6 +118,14 @@ export async function POST(req: Request) {
   }
 
   try {
+    const announcement =
+      parsed.data.targetType === "announcement"
+        ? await getAnnouncementById(parsed.data.targetId)
+        : null;
+    if (parsed.data.targetType === "announcement" && !announcement) {
+      return json({ error: "Announcement not found." }, 404);
+    }
+
     const requestedParent = parsed.data.parentId
       ? await getCommentById(parsed.data.targetType, parsed.data.targetId, parsed.data.parentId)
       : null;
@@ -136,11 +149,7 @@ export async function POST(req: Request) {
         { targetType: parsed.data.targetType, targetId: parsed.data.targetId },
       ]);
       const targetMeta = targets[`${parsed.data.targetType}:${parsed.data.targetId}`];
-      const href = targetMeta?.href
-        ? parsed.data.targetType === "book"
-          ? `${targetMeta.href}?tab=comments&comment=${encodeURIComponent(comment.id)}#comment-${comment.id}`
-          : `${targetMeta.href}?comment=${encodeURIComponent(comment.id)}#comment-${comment.id}`
-        : undefined;
+      const href = buildCommentDeepLink(parsed.data.targetType, targetMeta?.href, comment.id);
       const whereLabel = targetMeta?.label ?? "a discussion";
 
       if (requestedParent && !notifiedIds.has(requestedParent.userId)) {
@@ -152,6 +161,19 @@ export async function POST(req: Request) {
           actorName: user.name,
           title: `${user.name} replied to your comment`,
           message: `On ${whereLabel}: "${parsed.data.content.slice(0, 140)}"`,
+          href,
+        });
+      }
+
+      if (announcement && announcement.authorId && !notifiedIds.has(announcement.authorId)) {
+        notifiedIds.add(announcement.authorId);
+        notificationsToCreate.push({
+          userId: announcement.authorId,
+          type: "reply",
+          actorId: user.id,
+          actorName: user.name,
+          title: `${user.name} replied to your announcement`,
+          message: `On "${announcement.title}": "${parsed.data.content.slice(0, 140)}"`,
           href,
         });
       }
@@ -236,11 +258,11 @@ export async function DELETE(req: Request) {
   }
 
   const { searchParams } = new URL(req.url);
-  const targetType = searchParams.get("targetType") as CommentTargetType | null;
+  const targetType = searchParams.get("targetType");
   const targetId = searchParams.get("targetId")?.trim();
   const commentId = searchParams.get("commentId")?.trim();
 
-  if (!targetType || (targetType !== "book" && targetType !== "chapter") || !targetId || !commentId) {
+  if (!isValidTargetType(targetType) || !targetId || !commentId) {
     return json({ error: "targetType, targetId, and commentId are required." }, 400);
   }
 

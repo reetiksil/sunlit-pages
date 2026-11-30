@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 const reportCommentSchema = z.object({
-  targetType: z.enum(["book", "chapter"]),
+  targetType: z.enum(["book", "chapter", "announcement"]),
   targetId: z.string().trim().min(1).max(120),
   commentId: z.string().trim().min(1).max(120),
   reason: z.enum(["spam", "harassment", "spoilers", "inappropriate", "other"]),

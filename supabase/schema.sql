@@ -184,10 +184,10 @@ CREATE TABLE IF NOT EXISTS public.user_bookshelves (
 );
 
 
--- 8. Comments (Books & Chapters, with Replies)
+-- 8. Comments (Books, Chapters & Announcements, with Replies)
 CREATE TABLE IF NOT EXISTS public.comments (
   id TEXT PRIMARY KEY,
-  target_type TEXT NOT NULL CHECK (target_type IN ('book', 'chapter')),
+  target_type TEXT NOT NULL CHECK (target_type IN ('book', 'chapter', 'announcement')),
   target_id TEXT NOT NULL,
   parent_id TEXT,
   user_id TEXT NOT NULL,
@@ -197,6 +197,9 @@ CREATE TABLE IF NOT EXISTS public.comments (
 );
 
 ALTER TABLE public.comments ADD COLUMN IF NOT EXISTS parent_id TEXT;
+ALTER TABLE public.comments DROP CONSTRAINT IF EXISTS comments_target_type_check;
+ALTER TABLE public.comments ADD CONSTRAINT comments_target_type_check
+  CHECK (target_type IN ('book', 'chapter', 'announcement'));
 
 CREATE INDEX IF NOT EXISTS idx_comments_target_created
   ON public.comments (target_type, target_id, created_at DESC);
@@ -268,7 +271,7 @@ CREATE TABLE IF NOT EXISTS public.announcements (
   id TEXT PRIMARY KEY,
   title TEXT NOT NULL,
   message TEXT NOT NULL,
-  priority TEXT NOT NULL DEFAULT 'info' CHECK (priority IN ('info', 'important', 'maintenance')),
+  priority TEXT NOT NULL DEFAULT 'info' CHECK (priority IN ('info', 'important', 'maintenance', 'feature')),
   pinned BOOLEAN NOT NULL DEFAULT FALSE,
   author_id TEXT NOT NULL,
   author_name TEXT NOT NULL,
@@ -276,15 +279,31 @@ CREATE TABLE IF NOT EXISTS public.announcements (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE public.announcements DROP CONSTRAINT IF EXISTS announcements_priority_check;
+ALTER TABLE public.announcements ADD CONSTRAINT announcements_priority_check
+  CHECK (priority IN ('info', 'important', 'maintenance', 'feature'));
+
 CREATE INDEX IF NOT EXISTS idx_announcements_pinned_created
   ON public.announcements (pinned DESC, created_at DESC);
+
+
+-- 11b. Feature Announcement Read Receipts (One-time login popup tracking)
+CREATE TABLE IF NOT EXISTS public.announcement_reads (
+  user_id TEXT NOT NULL,
+  announcement_id TEXT NOT NULL,
+  seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (user_id, announcement_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_announcement_reads_user
+  ON public.announcement_reads (user_id);
 
 
 -- 12. Comment Moderation Reports
 CREATE TABLE IF NOT EXISTS public.comment_reports (
   id TEXT PRIMARY KEY,
   comment_id TEXT NOT NULL,
-  target_type TEXT NOT NULL CHECK (target_type IN ('book', 'chapter')),
+  target_type TEXT NOT NULL CHECK (target_type IN ('book', 'chapter', 'announcement')),
   target_id TEXT NOT NULL,
   comment_author_id TEXT NOT NULL,
   comment_author_name TEXT NOT NULL,
@@ -296,6 +315,10 @@ CREATE TABLE IF NOT EXISTS public.comment_reports (
   status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved', 'dismissed')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE public.comment_reports DROP CONSTRAINT IF EXISTS comment_reports_target_type_check;
+ALTER TABLE public.comment_reports ADD CONSTRAINT comment_reports_target_type_check
+  CHECK (target_type IN ('book', 'chapter', 'announcement'));
 
 CREATE INDEX IF NOT EXISTS idx_comment_reports_status_created
   ON public.comment_reports (status, created_at DESC);

@@ -13,6 +13,7 @@ import { Providers } from "@/components/layout/Providers";
 import { Header } from "@/components/layout/Header";
 import { Footer } from "@/components/layout/Footer";
 import { AmbientBackground } from "@/components/background/AmbientBackground";
+import { FeatureAnnouncementPopup } from "@/components/social/FeatureAnnouncementPopup";
 
 const fraunces = Fraunces({ subsets: ["latin"], variable: "--font-fraunces", display: "swap" });
 const sans = DM_Sans({ subsets: ["latin"], variable: "--font-sans", display: "swap" });
@@ -51,6 +52,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <a href="#main-content" className="skip-link">Skip to content</a>
           <AmbientBackground />
           <Header />
+          <FeatureAnnouncementPopup />
           <main id="main-content" tabIndex={-1} className="page-in flex-1 outline-none">
             {children}
           </main>

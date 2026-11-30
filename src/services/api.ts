@@ -347,6 +347,15 @@ export const updateUserProfile = (data: { name: string; bio: string; avatarUrl?:
 export const getAnnouncements = () =>
   request<Announcement[]>("/api/announcements", { cache: "no-store" });
 
+export const getSeenAnnouncementIds = () =>
+  request<{ seenIds: string[] }>("/api/announcements/seen", { cache: "no-store" });
+
+export const markAnnouncementsSeen = (announcementIds: string[]) =>
+  request<{ ok: true; seenIds: string[] }>("/api/announcements/seen", {
+    method: "POST",
+    body: JSON.stringify({ announcementIds }),
+  });
+
 export const adminCreateAnnouncement = (data: {
   title: string;
   message: string;

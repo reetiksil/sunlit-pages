@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { json, requireRole, sameOriginOrReject } from "@/lib/server/guard";
-import { resolveCommentTargets } from "@/lib/server/catalog";
+import { buildCommentDeepLink, resolveCommentTargets } from "@/lib/server/catalog";
 import {
   deleteCommentReport,
   listCommentReports,
@@ -26,15 +26,10 @@ export async function GET() {
 
   const enriched = reports.map((r) => {
     const meta = targets[`${r.targetType}:${r.targetId}`];
-    const targetHref = meta?.href
-      ? r.targetType === "book"
-        ? `${meta.href}?tab=comments&comment=${encodeURIComponent(r.commentId)}#comment-${r.commentId}`
-        : `${meta.href}?comment=${encodeURIComponent(r.commentId)}#comment-${r.commentId}`
-      : undefined;
     return {
       ...r,
       targetLabel: meta?.label,
-      targetHref,
+      targetHref: buildCommentDeepLink(r.targetType, meta?.href, r.commentId),
     };
   });
 

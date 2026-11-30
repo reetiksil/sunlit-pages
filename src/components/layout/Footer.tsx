@@ -122,6 +122,9 @@ export function Footer() {
                 <Link href="/admin?tab=users" className="link-underline hover:text-text">
                   Community Members
                 </Link>
+                <Link href="/announcements" className="link-underline hover:text-text">
+                  Announcements
+                </Link>
               </>
             ) : (
               <>
@@ -141,46 +144,45 @@ export function Footer() {
             )}
           </nav>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            {!isAdmin && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setContactNotice(null);
-                    setContactOpen(true);
-                  }}
-                  className="btn btn-ghost btn-sm text-xs inline-flex items-center gap-1.5"
-                >
-                  <Mail className="h-3.5 w-3.5 text-primary" /> Contact Developer
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIssueNotice(null);
-                    setReportOpen(true);
-                  }}
-                  className="btn btn-ghost btn-sm text-xs inline-flex items-center gap-1.5 border-rose-500/30 hover:border-rose-500/60"
-                >
-                  <Bug className="h-3.5 w-3.5 text-rose-500" /> Report Issue
-                </button>
-              </>
-            )}
-            <a
-              href={siteConfig.links.github}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn btn-ghost btn-sm text-xs inline-flex items-center gap-1.5 border-amber-500/40 hover:border-amber-500"
-              title="Support Sunlit Pages by starring the GitHub repository"
-            >
-              <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" /> Star Repo
-            </a>
-          </div>
+          {!isAdmin && (
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setContactNotice(null);
+                  setContactOpen(true);
+                }}
+                className="btn btn-ghost btn-sm text-xs inline-flex items-center gap-1.5"
+              >
+                <Mail className="h-3.5 w-3.5 text-primary" /> Contact Developer
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIssueNotice(null);
+                  setReportOpen(true);
+                }}
+                className="btn btn-ghost btn-sm text-xs inline-flex items-center gap-1.5 border-rose-500/30 hover:border-rose-500/60"
+              >
+                <Bug className="h-3.5 w-3.5 text-rose-500" /> Report Issue
+              </button>
+              <a
+                href={siteConfig.links.github}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-ghost btn-sm text-xs inline-flex items-center gap-1.5 border-amber-500/40 hover:border-amber-500"
+                title="Support Sunlit Pages by starring the GitHub repository"
+              >
+                <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" /> Star Repo
+              </a>
+            </div>
+          )}
         </div>
       </div>
 
       {/* Contact Developer Modal */}
       {mounted &&
+        !isAdmin &&
         contactOpen &&
         createPortal(
           <div
@@ -298,6 +300,7 @@ export function Footer() {
 
       {/* Report Issue Modal -> GitHub Issues */}
       {mounted &&
+        !isAdmin &&
         reportOpen &&
         createPortal(
           <div

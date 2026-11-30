@@ -11,12 +11,10 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
-  Megaphone,
-  Pin,
   Sparkles,
   UploadCloud,
 } from "lucide-react";
-import { getAllBooks, getAnnouncements, getGenres } from "@/services/api";
+import { getAllBooks, getGenres } from "@/services/api";
 import { SvgCover } from "@/components/book/SvgCover";
 import { BookCard } from "@/components/book/BookCard";
 import { useBookshelfStore } from "@/stores/useBookshelfStore";
@@ -53,11 +51,6 @@ export default function HomePage() {
   const { data: genres = [] } = useQuery({
     queryKey: ["genres"],
     queryFn: getGenres,
-  });
-
-  const { data: announcements = [] } = useQuery({
-    queryKey: ["announcements"],
-    queryFn: getAnnouncements,
   });
 
   const { progress, shelf, setShelfCategory } = useBookshelfStore();
@@ -104,67 +97,6 @@ export default function HomePage() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-16 px-4 py-8 sm:px-6 lg:px-8">
-      {/* Salon Announcements (Always discoverable; expands when active notices exist) */}
-      <section aria-labelledby="announcements-heading" className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Megaphone className="h-4 w-4 text-primary" />
-            <h2 id="announcements-heading" className="font-serif text-base font-semibold tracking-tight text-text">
-              Salon Announcements
-            </h2>
-          </div>
-          <Link href="/announcements" className="text-xs font-semibold text-primary hover:underline">
-            View all →
-          </Link>
-        </div>
-        {announcements.length === 0 ? (
-          <Link
-            href="/announcements"
-            className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface/80 px-4 py-3 text-xs text-text-muted hover:bg-surface-soft transition-colors"
-          >
-            <span>No active notices from the curator or developer right now.</span>
-            <span className="font-semibold text-primary shrink-0">Announcements archive →</span>
-          </Link>
-        ) : (
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            {announcements.slice(0, 4).map((ann) => (
-              <div
-                key={ann.id}
-                className={`rounded-2xl border p-4 space-y-1.5 shadow-calm ${
-                  ann.priority === "maintenance"
-                    ? "border-amber-500/50 bg-amber-500/10"
-                    : ann.priority === "important"
-                    ? "border-primary/50 bg-primary/10"
-                    : "border-border bg-surface"
-                }`}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="flex items-center gap-2 min-w-0">
-                    {ann.pinned && <Pin className="h-3.5 w-3.5 text-primary shrink-0" />}
-                    <span className="font-serif font-bold text-sm text-text truncate">{ann.title}</span>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                        ann.priority === "maintenance"
-                          ? "bg-amber-500/20 text-amber-800 dark:text-amber-300"
-                          : ann.priority === "important"
-                          ? "bg-primary/25 text-text"
-                          : "bg-surface-soft text-text-muted"
-                      }`}
-                    >
-                      {ann.priority}
-                    </span>
-                    <span className="text-[11px] text-text-muted">{formatRelativeTime(ann.createdAt)}</span>
-                  </div>
-                </div>
-                <p className="text-xs leading-relaxed text-text-muted whitespace-pre-line">{ann.message}</p>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
       {/* 1. Calm Featured Hero Carousel */}
       <section
         aria-roledescription="carousel"

@@ -34,7 +34,7 @@ import {
   updateUserProfile,
 } from "@/services/api";
 import { formatMentionHandle } from "@/lib/utils";
-import type { AdminUserComment } from "@/types";
+import type { AdminUserComment, CommentTargetType } from "@/types";
 
 type ProfileTab = "info" | "library" | "comments" | "reviews" | "notifications";
 
@@ -157,7 +157,7 @@ function ProfileContent() {
 
   const replyMutation = useMutation({
     mutationFn: ({ targetType, targetId, parentId, text }: {
-      targetType: "book" | "chapter";
+      targetType: CommentTargetType;
       targetId: string;
       parentId: string;
       text: string;
@@ -875,7 +875,7 @@ function ProfileContent() {
                   n.href &&
                   (n.type === "reply" || n.type === "mention") &&
                   !n.href.includes("#comment-")
-                    ? n.href.includes("/chapter/")
+                    ? n.href.includes("/chapter/") || n.href.includes("/announcements")
                       ? `${n.href}#comments-section`
                       : `${n.href}${n.href.includes("?") ? "&" : "?"}tab=comments#comments-section`
                     : n.href;

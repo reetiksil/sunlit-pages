@@ -26,6 +26,10 @@ import {
   updateAnnouncement,
 } from "@/lib/server/announcements";
 import {
+  getSeenAnnouncementIds,
+  markAnnouncementsSeen,
+} from "@/lib/server/announcementReads";
+import {
   createCommentReport,
   deleteCommentReport,
   listCommentReports,
@@ -417,5 +421,53 @@ describe("Engagement Store (Comments, Likes/Dislikes, Concurrency & Rate Limits)
 
     expect(await deleteCommentReport(created.id)).toBe(true);
     expect(await listCommentReports()).toHaveLength(0);
+  });
+
+  it("tracks feature announcement replies, one-time read receipts, and cascading cleanup", async () => {
+    const featureAnn = await createAnnouncement({
+      title: "Dark Sepia Reader Mode",
+      message: "Try the new paper theme inside any chapter.",
+      priority: "feature",
+      pinned: false,
+      authorId: "admin-1",
+      authorName: "Head Curator",
+    });
+
+    await addComment({
+      id: "ann-cmt-1",
+      targetType: "announcement",
+      targetId: featureAnn.id,
+      userId: "reader-1",
+      userName: "Reader One",
+      content: "Love the new feature!",
+    });
+    await addComment({
+      id: "ann-cmt-2",
+      targetType: "announcement",
+      targetId: featureAnn.id,
+      parentId: "ann-cmt-1",
+      userId: "admin-1",
+      userName: "Head Curator",
+      content: "Glad you enjoy it @ReaderOne!",
+    });
+    await flushEngagementStore();
+
+    const listWithReplies = await listAnnouncements();
+    expect(listWithReplies).toHaveLength(1);
+    expect(listWithReplies[0].priority).toBe("feature");
+    expect(listWithReplies[0].replyCount).toBe(2);
+
+    const thread = await listComments("announcement", featureAnn.id, "reader-1");
+    expect(thread.comments).toHaveLength(2);
+
+    expect(await getSeenAnnouncementIds("reader-1")).toEqual([]);
+    const seenOnce = await markAnnouncementsSeen("reader-1", [featureAnn.id, featureAnn.id]);
+    expect(seenOnce).toEqual([featureAnn.id]);
+    expect(await getSeenAnnouncementIds("reader-1")).toEqual([featureAnn.id]);
+
+    expect(await deleteAnnouncement(featureAnn.id)).toBe(true);
+    expect(await getSeenAnnouncementIds("reader-1")).toEqual([]);
+    const afterDeleteComments = await listComments("announcement", featureAnn.id, null);
+    expect(afterDeleteComments.comments).toHaveLength(0);
   });
 });

@@ -3,6 +3,8 @@ import path from "path";
 import { randomUUID } from "crypto";
 import { dataDir } from "@/lib/server/users";
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { deleteAnnouncementReads } from "@/lib/server/announcementReads";
+import { deleteEngagementForTargets, getCommentCountsByTargetIds } from "@/lib/server/engagement";
 import type { Announcement, AnnouncementPriority } from "@/types";
 
 const announcementsFile = () => path.join(dataDir(), "announcements.json");
@@ -58,6 +60,8 @@ async function writeLocal(list: Announcement[]): Promise<void> {
 }
 
 export async function listAnnouncements(): Promise<Announcement[]> {
+  let items: Announcement[];
+
   if (supabaseAdmin) {
     const { data, error } = await supabaseAdmin
       .from("announcements")
@@ -68,14 +72,42 @@ export async function listAnnouncements(): Promise<Announcement[]> {
       console.error("[Supabase] listAnnouncements error:", error.message);
       return [];
     }
-    return ((data ?? []) as SupabaseAnnouncementRow[]).map(mapRow);
+    items = ((data ?? []) as SupabaseAnnouncementRow[]).map(mapRow);
+  } else {
+    const list = await readLocal();
+    items = [...list].sort((a, b) => {
+      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    });
+  }
+
+  const counts = await getCommentCountsByTargetIds(
+    "announcement",
+    items.map((a) => a.id)
+  );
+  return items.map((a) => ({
+    ...a,
+    replyCount: counts[a.id] ?? 0,
+  }));
+}
+
+export async function getAnnouncementById(id: string): Promise<Announcement | null> {
+  if (!id) return null;
+  if (supabaseAdmin) {
+    const { data, error } = await supabaseAdmin
+      .from("announcements")
+      .select("id, title, message, priority, pinned, author_id, author_name, created_at, updated_at")
+      .eq("id", id)
+      .maybeSingle();
+    if (error) {
+      console.error("[Supabase] getAnnouncementById error:", error.message);
+      return null;
+    }
+    return data ? mapRow(data as SupabaseAnnouncementRow) : null;
   }
 
   const list = await readLocal();
-  return [...list].sort((a, b) => {
-    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-    return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-  });
+  return list.find((a) => a.id === id) ?? null;
 }
 
 export async function createAnnouncement(input: {
@@ -173,6 +205,7 @@ export async function updateAnnouncement(
 }
 
 export async function deleteAnnouncement(id: string): Promise<boolean> {
+  let deleted = false;
   if (supabaseAdmin) {
     const { data, error } = await supabaseAdmin
       .from("announcements")
@@ -183,14 +216,23 @@ export async function deleteAnnouncement(id: string): Promise<boolean> {
       console.error("[Supabase] deleteAnnouncement error:", error.message);
       throw new Error("Could not delete announcement.");
     }
-    return (data ?? []).length > 0;
+    deleted = (data ?? []).length > 0;
+  } else {
+    deleted = await serialize(async () => {
+      const list = await readLocal();
+      const filtered = list.filter((a) => a.id !== id);
+      if (filtered.length === list.length) return false;
+      await writeLocal(filtered);
+      return true;
+    });
   }
 
-  return serialize(async () => {
-    const list = await readLocal();
-    const filtered = list.filter((a) => a.id !== id);
-    if (filtered.length === list.length) return false;
-    await writeLocal(filtered);
-    return true;
-  });
+  if (deleted) {
+    await Promise.all([
+      deleteEngagementForTargets("announcement", [id]).catch(() => undefined),
+      deleteAnnouncementReads(id).catch(() => undefined),
+    ]);
+  }
+
+  return deleted;
 }

@@ -87,6 +87,7 @@ import {
   Review,
 } from "@/types";
 import { CustomSelect } from "@/components/ui/CustomSelect";
+import { CommentsSection } from "@/components/social/CommentsSection";
 
 export default function AdminDashboardPage() {
   const user = useAuthStore((s) => s.user);
@@ -131,6 +132,7 @@ export default function AdminDashboardPage() {
   const [annMessage, setAnnMessage] = useState("");
   const [annPriority, setAnnPriority] = useState<AnnouncementPriority>("info");
   const [annPinned, setAnnPinned] = useState(true);
+  const [expandedAnnReplies, setExpandedAnnReplies] = useState<string | null>(null);
 
   // User Profile Modal State
   const [selectedUserForProfile, setSelectedUserForProfile] = useState<User | null>(null);
@@ -1335,6 +1337,7 @@ export default function AdminDashboardPage() {
                   <option value="info">Info / General</option>
                   <option value="important">Important</option>
                   <option value="maintenance">Maintenance</option>
+                  <option value="feature">New Feature (Login Popup)</option>
                 </select>
               </div>
               <div className="field justify-end">
@@ -1349,6 +1352,11 @@ export default function AdminDashboardPage() {
                 </label>
               </div>
             </div>
+            {annPriority === "feature" && (
+              <p className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-[11px] font-medium text-emerald-800 dark:text-emerald-300">
+                Shows as a one-time popup window to each signed-in user on login.
+              </p>
+            )}
             <div className="field">
               <label className="label">Announcement Message *</label>
               <textarea
@@ -1358,7 +1366,7 @@ export default function AdminDashboardPage() {
                 maxLength={2000}
                 value={annMessage}
                 onChange={(e) => setAnnMessage(e.target.value)}
-                placeholder="Write an important announcement visible on the home page…"
+                placeholder="Write an announcement visible in the Announcements page (and one-time popup for New Feature)…"
                 className="input py-2.5 h-auto resize-y text-sm"
               />
             </div>
@@ -1388,11 +1396,31 @@ export default function AdminDashboardPage() {
                       <div className="flex items-center gap-2 min-w-0">
                         {ann.pinned && <Pin className="h-3.5 w-3.5 text-primary shrink-0" />}
                         <h3 className="font-serif font-bold text-sm text-text truncate">{ann.title}</h3>
-                        <span className="rounded-full bg-surface-soft px-2 py-0.5 text-[10px] font-bold uppercase">
-                          {ann.priority}
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                            ann.priority === "feature"
+                              ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
+                              : ann.priority === "maintenance"
+                              ? "bg-amber-500/20 text-amber-800 dark:text-amber-300"
+                              : ann.priority === "important"
+                              ? "bg-primary/20 text-text"
+                              : "bg-surface-soft text-text-muted"
+                          }`}
+                        >
+                          {ann.priority === "feature" ? "New Feature" : ann.priority}
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedAnnReplies((prev) => (prev === ann.id ? null : ann.id))
+                          }
+                          className="btn btn-ghost btn-sm text-xs inline-flex items-center gap-1"
+                        >
+                          <MessageSquare className="h-3.5 w-3.5 text-primary" />
+                          Replies ({ann.replyCount ?? 0})
+                        </button>
                         <button
                           type="button"
                           onClick={() =>
@@ -1417,9 +1445,26 @@ export default function AdminDashboardPage() {
                       </div>
                     </div>
                     <p className="text-xs text-text-muted whitespace-pre-line">{ann.message}</p>
-                    <p className="text-[11px] text-text-muted">
-                      Posted by {ann.authorName} · {new Date(ann.createdAt).toLocaleString()}
-                    </p>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-text-muted">
+                      <span>
+                        Posted by {ann.authorName} · {new Date(ann.createdAt).toLocaleString()}
+                      </span>
+                      <Link
+                        href={`/announcements?announcement=${encodeURIComponent(ann.id)}`}
+                        className="font-semibold text-primary hover:underline"
+                      >
+                        Open public thread →
+                      </Link>
+                    </div>
+                    {expandedAnnReplies === ann.id && (
+                      <div className="mt-3 pt-3 border-t border-border/60">
+                        <CommentsSection
+                          targetType="announcement"
+                          targetId={ann.id}
+                          heading="Reader Replies"
+                        />
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>

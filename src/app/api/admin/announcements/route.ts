@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 const createSchema = z.object({
   title: z.string().trim().min(2, "Title must be at least 2 characters.").max(120),
   message: z.string().trim().min(4, "Announcement message must be at least 4 characters.").max(2000),
-  priority: z.enum(["info", "important", "maintenance"]).default("info"),
+  priority: z.enum(["info", "important", "maintenance", "feature"]).default("info"),
   pinned: z.boolean().default(false),
 });
 
@@ -16,7 +16,7 @@ const patchSchema = z.object({
   id: z.string().trim().min(1),
   title: z.string().trim().min(2).max(120).optional(),
   message: z.string().trim().min(4).max(2000).optional(),
-  priority: z.enum(["info", "important", "maintenance"]).optional(),
+  priority: z.enum(["info", "important", "maintenance", "feature"]).optional(),
   pinned: z.boolean().optional(),
 });
 

@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Search, Menu, X, Shield, LogOut, BookPlus, Bell, User as UserIcon } from "lucide-react";
+import { Search, Menu, X, Shield, LogOut, BookPlus, BookOpen, Bell, Megaphone, User as UserIcon } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { siteConfig } from "@/config/site";
 import { ThemeToggle } from "./ThemeToggle";
@@ -12,11 +12,10 @@ import { Book } from "@/types";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { RequestBookModal } from "@/components/book/RequestBookModal";
 
-const NAV_LINKS = [
+const PRIMARY_NAV_LINKS = [
   { href: "/", label: "Home" },
   { href: "/browse", label: "Catalog" },
   { href: "/bookshelf", label: "Bookshelf" },
-  { href: "/read-your-own", label: "Read your own" },
 ];
 
 function SunGlyph() {
@@ -65,12 +64,14 @@ export function Header() {
 
   const [scrolled, setScrolled] = useState(false);
   const [mounted, setMounted] = useState(false);
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Book[]>([]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [requestModalOpen, setRequestModalOpen] = useState(false);
   const searchRef = useRef<HTMLDivElement>(null);
+  const desktopMenuRef = useRef<HTMLDivElement>(null);
+  const mobileMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setMounted(true);
@@ -80,7 +81,7 @@ export function Header() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  useEffect(() => setMobileOpen(false), [pathname]);
+  useEffect(() => setMenuOpen(false), [pathname]);
 
   useEffect(() => {
     let cancelled = false;
@@ -104,10 +105,27 @@ export function Header() {
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
-      if (searchRef.current && !searchRef.current.contains(e.target as Node)) setSearchOpen(false);
+      const target = e.target as Node;
+      if (searchRef.current && !searchRef.current.contains(target)) setSearchOpen(false);
+      if (
+        (!desktopMenuRef.current || !desktopMenuRef.current.contains(target)) &&
+        (!mobileMenuRef.current || !mobileMenuRef.current.contains(target))
+      ) {
+        setMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSearchOpen(false);
+        setMenuOpen(false);
+      }
     };
     document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
   }, []);
 
   const { data: notifSummary } = useQuery({
@@ -121,20 +139,74 @@ export function Header() {
   if (pathname.includes("/chapter/")) return null;
 
   const isAdmin = mounted && user?.role === "admin";
-  const isAdminPage = pathname.startsWith("/admin");
   const submitSearch = () => {
     if (!query.trim()) return;
     router.push(`/browse?q=${encodeURIComponent(query.trim())}`);
     setSearchOpen(false);
-    setMobileOpen(false);
+    setMenuOpen(false);
   };
 
   const signOut = async () => {
     await logout();
-    setMobileOpen(false);
+    setMenuOpen(false);
     router.push("/");
     router.refresh();
   };
+
+  const renderSecondaryMenuItems = () => (
+    <>
+      <Link
+        href="/announcements"
+        onClick={() => setMenuOpen(false)}
+        className="menu-item justify-between"
+        aria-current={pathname === "/announcements" ? "page" : undefined}
+      >
+        <span className="inline-flex items-center gap-2">
+          <Megaphone className="h-4 w-4 text-primary shrink-0" aria-hidden />
+          <span>Announcements</span>
+        </span>
+      </Link>
+      {isAdmin ? (
+        <Link
+          href="/admin?tab=announcements"
+          onClick={() => setMenuOpen(false)}
+          className="menu-item justify-between"
+        >
+          <span className="inline-flex items-center gap-2">
+            <Shield className="h-4 w-4 text-primary shrink-0" aria-hidden />
+            <span>Manage Announcements</span>
+          </span>
+        </Link>
+      ) : (
+        <>
+          <Link
+            href="/read-your-own"
+            onClick={() => setMenuOpen(false)}
+            className="menu-item justify-between"
+            aria-current={pathname === "/read-your-own" ? "page" : undefined}
+          >
+            <span className="inline-flex items-center gap-2">
+              <BookOpen className="h-4 w-4 text-primary shrink-0" aria-hidden />
+              <span>Read your own</span>
+            </span>
+          </Link>
+          <button
+            type="button"
+            onClick={() => {
+              setMenuOpen(false);
+              setRequestModalOpen(true);
+            }}
+            className="menu-item w-full text-left justify-between"
+          >
+            <span className="inline-flex items-center gap-2">
+              <BookPlus className="h-4 w-4 text-primary shrink-0" aria-hidden />
+              <span>Request a Book</span>
+            </span>
+          </button>
+        </>
+      )}
+    </>
+  );
 
   return (
     <header
@@ -150,7 +222,7 @@ export function Header() {
           </span>
         </Link>
 
-        <nav aria-label="Main" className="hidden items-center gap-0.5 lg:flex whitespace-nowrap shrink-0">
+        <nav aria-label="Main" className="hidden items-center gap-1 lg:flex whitespace-nowrap shrink-0">
           {isAdmin ? (
             <>
               <Link href="/" className="nav-link" aria-current={pathname === "/" ? "page" : undefined}>Home</Link>
@@ -164,20 +236,11 @@ export function Header() {
               </Link>
             </>
           ) : (
-            <>
-              {NAV_LINKS.map((l) => (
-                <Link key={l.href} href={l.href} className="nav-link" aria-current={pathname === l.href ? "page" : undefined}>
-                  {l.label}
-                </Link>
-              ))}
-              <button
-                type="button"
-                onClick={() => setRequestModalOpen(true)}
-                className="nav-link inline-flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <BookPlus className="h-3.5 w-3.5 text-primary shrink-0" aria-hidden /> Request a Book
-              </button>
-            </>
+            PRIMARY_NAV_LINKS.map((l) => (
+              <Link key={l.href} href={l.href} className="nav-link" aria-current={pathname === l.href ? "page" : undefined}>
+                {l.label}
+              </Link>
+            ))
           )}
         </nav>
 
@@ -262,21 +325,40 @@ export function Header() {
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={() => setMobileOpen((o) => !o)}
-            aria-expanded={mobileOpen}
-            aria-controls="mobile-menu"
-            aria-label={mobileOpen ? "Close menu" : "Open menu"}
-            className="icon-btn lg:hidden"
-          >
-            {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-          </button>
+          <div ref={desktopMenuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setMenuOpen((o) => !o)}
+              aria-expanded={menuOpen}
+              aria-controls="desktop-more-menu"
+              aria-label={menuOpen ? "Close menu" : "Open menu"}
+              title="More options"
+              className="icon-btn"
+            >
+              {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            </button>
+
+            {menuOpen && (
+              <div
+                id="desktop-more-menu"
+                className="menu-in card absolute right-0 top-12 z-50 hidden w-64 overflow-hidden p-2 shadow-2xl lg:block"
+              >
+                <p className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest text-text-muted">
+                  Explore &amp; Tools
+                </p>
+                <div className="flex flex-col gap-0.5">{renderSecondaryMenuItems()}</div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
-      {mobileOpen && (
-        <div id="mobile-menu" className="menu-in border-t border-border bg-bg/95 backdrop-blur-md lg:hidden">
+      {menuOpen && (
+        <div
+          ref={mobileMenuRef}
+          id="mobile-menu"
+          className="menu-in border-t border-border bg-bg/95 backdrop-blur-md lg:hidden"
+        >
           <nav aria-label="Mobile" className="mx-auto flex max-w-7xl flex-col gap-1 px-4 py-4">
             <div className="relative mb-2 sm:hidden">
               <label htmlFor="m-search" className="sr-only">Search books</label>
@@ -285,41 +367,29 @@ export function Header() {
             </div>
             {isAdmin ? (
               <>
-                <Link href="/" className="menu-item" aria-current={pathname === "/" ? "page" : undefined}>Home</Link>
-                <Link href="/browse" className="menu-item" aria-current={pathname === "/browse" ? "page" : undefined}>Catalog</Link>
-                <Link href="/announcements" className="menu-item" aria-current={pathname === "/announcements" ? "page" : undefined}>Announcements</Link>
-                <Link href="/admin" className="menu-item font-bold text-primary" aria-current={pathname.startsWith("/admin") ? "page" : undefined}>
+                <Link href="/" onClick={() => setMenuOpen(false)} className="menu-item" aria-current={pathname === "/" ? "page" : undefined}>Home</Link>
+                <Link href="/browse" onClick={() => setMenuOpen(false)} className="menu-item" aria-current={pathname === "/browse" ? "page" : undefined}>Catalog</Link>
+                <Link href="/admin" onClick={() => setMenuOpen(false)} className="menu-item font-bold text-primary justify-between" aria-current={pathname.startsWith("/admin") ? "page" : undefined}>
                   <span>Curator Console</span>
                   <Shield className="h-4 w-4" aria-hidden />
                 </Link>
               </>
             ) : (
-              <>
-                {NAV_LINKS.map((l) => (
-                  <Link key={l.href} href={l.href} className="menu-item" aria-current={pathname === l.href ? "page" : undefined}>{l.label}</Link>
-                ))}
-                <Link href="/announcements" className="menu-item" aria-current={pathname === "/announcements" ? "page" : undefined}>Announcements</Link>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileOpen(false);
-                    setRequestModalOpen(true);
-                  }}
-                  className="menu-item text-left flex items-center justify-between"
-                >
-                  <span>Request a Book</span>
-                  <BookPlus className="h-4 w-4 text-primary" aria-hidden />
-                </button>
-              </>
+              PRIMARY_NAV_LINKS.map((l) => (
+                <Link key={l.href} href={l.href} onClick={() => setMenuOpen(false)} className="menu-item" aria-current={pathname === l.href ? "page" : undefined}>{l.label}</Link>
+              ))
             )}
-            <div className="mt-2 flex flex-col gap-2 border-t border-border pt-3">
+            <div className="my-1 border-t border-border/60 pt-1">
+              {renderSecondaryMenuItems()}
+            </div>
+            <div className="mt-2 flex flex-col gap-2 border-t border-border pt-3 sm:hidden">
               {user ? (
                 <>
                   <div className="flex gap-2">
-                    <Link href="/profile" className="btn btn-ghost flex-1 text-xs">
+                    <Link href="/profile" onClick={() => setMenuOpen(false)} className="btn btn-ghost flex-1 text-xs">
                       <UserIcon className="h-3.5 w-3.5" aria-hidden /> Profile
                     </Link>
-                    <Link href="/profile?tab=notifications" className="btn btn-ghost flex-1 text-xs">
+                    <Link href="/profile?tab=notifications" onClick={() => setMenuOpen(false)} className="btn btn-ghost flex-1 text-xs">
                       <Bell className="h-3.5 w-3.5" aria-hidden /> Alerts {unreadNotifs > 0 ? `(${unreadNotifs})` : ""}
                     </Link>
                   </div>
@@ -327,8 +397,8 @@ export function Header() {
                 </>
               ) : (
                 <>
-                  <Link href="/login" className="btn btn-ghost flex-1">Sign in</Link>
-                  <Link href="/register" className="btn btn-primary flex-1">Join</Link>
+                  <Link href="/login" onClick={() => setMenuOpen(false)} className="btn btn-ghost flex-1">Sign in</Link>
+                  <Link href="/register" onClick={() => setMenuOpen(false)} className="btn btn-primary flex-1">Join</Link>
                 </>
               )}
             </div>

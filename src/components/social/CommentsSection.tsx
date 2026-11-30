@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { Suspense, useState, useEffect, useRef } from "react";
 import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
 import { MessageSquare, Send, Trash2, Edit3, Lock, Loader2, User as UserIcon, AlertTriangle, Ban, Reply, Flag } from "lucide-react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { banUser, deleteComment, editComment, getComments, postComment, reportComment, warnUser } from "@/services/api";
@@ -25,6 +26,25 @@ function readCommentTargetFromLocation(): string | undefined {
   const hash = window.location.hash;
   const fromHash = hash.startsWith("#comment-") ? hash.slice("#comment-".length) : null;
   return (fromQuery || fromHash || "").trim() || undefined;
+}
+
+function CommentsUrlSync({ onUrlChange }: { onUrlChange: (commentId: string | undefined) => void }) {
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const commentParam = searchParams.get("comment")?.trim() || "";
+  const prevKeyRef = useRef<string | null>(null);
+  const callbackRef = useRef(onUrlChange);
+  callbackRef.current = onUrlChange;
+
+  useEffect(() => {
+    const nextKey = `${pathname}?${searchParams.toString()}`;
+    if (prevKeyRef.current !== null && prevKeyRef.current !== nextKey) {
+      callbackRef.current(commentParam || readCommentTargetFromLocation());
+    }
+    prevKeyRef.current = nextKey;
+  }, [pathname, searchParams, commentParam]);
+
+  return null;
 }
 
 interface CommentsSectionProps {
@@ -119,6 +139,9 @@ export function CommentsSection({
       );
       queryClient.invalidateQueries({ queryKey: ["user-profile"] });
       queryClient.invalidateQueries({ queryKey: ["user-notifications"] });
+      if (targetType === "announcement") {
+        queryClient.invalidateQueries({ queryKey: ["announcements"] });
+      }
     },
     onError: (err) => {
       setErrorMsg(err instanceof Error ? err.message : "Could not post comment.");
@@ -156,6 +179,9 @@ export function CommentsSection({
       setExtraComments((prev) => prev.filter((c) => c.id !== deletedId && c.parentId !== deletedId));
       queryClient.invalidateQueries({ queryKey: ["comments", targetType, targetId] });
       queryClient.invalidateQueries({ queryKey: ["user-profile"] });
+      if (targetType === "announcement") {
+        queryClient.invalidateQueries({ queryKey: ["announcements"] });
+      }
     },
     onError: (err) => {
       setErrorMsg(err instanceof Error ? err.message : "Could not delete comment.");
@@ -403,10 +429,25 @@ export function CommentsSection({
       onDoubleClick={isReader ? (e) => e.stopPropagation() : undefined}
       className={isReader ? "space-y-6 font-sans" : "space-y-6"}
     >
+      <Suspense fallback={null}>
+        <CommentsUrlSync
+          onUrlChange={(nextId) => {
+            scrolledForRef.current = null;
+            setHighlightTargetId(nextId);
+          }}
+        />
+      </Suspense>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 className="font-serif text-xl sm:text-2xl font-semibold flex items-center gap-2">
           <MessageSquare className="h-5 w-5 text-primary" />
-          <span>{heading || (targetType === "chapter" ? "Chapter Discussion" : "Reader Comments")}</span>
+          <span>
+            {heading ||
+              (targetType === "chapter"
+                ? "Chapter Discussion"
+                : targetType === "announcement"
+                ? "Replies"
+                : "Reader Comments")}
+          </span>
           <span className="text-sm font-sans font-medium opacity-70">({totalCount})</span>
         </h3>
         <div className="flex flex-wrap items-center gap-2">
@@ -481,6 +522,8 @@ export function CommentsSection({
               placeholder={
                 targetType === "chapter"
                   ? "Share your thoughts on this chapter (mention with @FirstLast, e.g. @ReetikSil)…"
+                  : targetType === "announcement"
+                  ? "Reply to this announcement (mention with @FirstLast, e.g. @ReetikSil)…"
                   : "Share a comment about this book (mention with @FirstLast, e.g. @ReetikSil)…"
               }
               style={
@@ -515,7 +558,7 @@ export function CommentsSection({
                 </>
               ) : (
                 <>
-                  <Send className="h-3.5 w-3.5" /> Post Comment
+                  <Send className="h-3.5 w-3.5" /> {targetType === "announcement" ? "Post Reply" : "Post Comment"}
                 </>
               )}
             </button>
@@ -565,7 +608,9 @@ export function CommentsSection({
             isReader ? "" : "border-border bg-surface/60"
           }`}
         >
-          No comments yet. Be the first registered reader to leave a note!
+          {targetType === "announcement"
+            ? "No replies yet. Start the conversation below!"
+            : "No comments yet. Be the first registered reader to leave a note!"}
         </div>
       ) : (
         <div className="space-y-3">
