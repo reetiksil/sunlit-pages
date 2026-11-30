@@ -13,7 +13,7 @@ interface BookCardProps {
 
 export function BookCard({ book, rank }: BookCardProps) {
   return (
-    <div className="group relative flex flex-col rounded-2xl p-2 transition-transform duration-300 hover:-translate-y-1 focus-within:ring-2 focus-within:ring-primary">
+    <div className="group relative flex min-w-0 flex-col rounded-2xl p-2 transition-transform duration-300 hover:-translate-y-1 focus-within:ring-2 focus-within:ring-primary">
       {rank !== undefined && (
         <span className="absolute left-4 top-4 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-fg shadow-sm pointer-events-none">
           {rank}
@@ -42,7 +42,7 @@ export function BookCard({ book, rank }: BookCardProps) {
         >
           {book.author}
         </Link>
-        <div className="flex items-center gap-2 pt-0.5 text-xs text-text-muted">
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 pt-0.5 text-[11px] sm:text-xs text-text-muted">
           {book.rating > 0 && (
             <>
               <span className="inline-flex items-center gap-1 font-medium text-text">

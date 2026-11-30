@@ -37,14 +37,18 @@ function ThemeChromeSync() {
 
     document.documentElement.style.colorScheme = isDarkColor ? "dark" : "light";
 
-    let meta = document.head.querySelector('meta[name="theme-color"][data-sunlit-theme="true"]');
+    let meta = document.head.querySelector('meta[name="theme-color"]');
     if (!meta) {
       meta = document.createElement("meta");
       meta.setAttribute("name", "theme-color");
-      meta.setAttribute("data-sunlit-theme", "true");
       document.head.appendChild(meta);
     }
     meta.setAttribute("content", activeColor);
+
+    const statusBarMeta = document.head.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+    if (statusBarMeta) {
+      statusBarMeta.setAttribute("content", isDarkColor ? "black-translucent" : "default");
+    }
   }, [resolvedTheme, readerTheme, pathname]);
 
   return null;

@@ -51,6 +51,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       suppressHydrationWarning
       className={`${fraunces.variable} ${sans.variable} ${lora.variable} ${merriweather.variable} ${atkinson.variable} ${mono.variable}`}
     >
+      <head>
+        <meta name="theme-color" content="#FFF9EF" />
+        <meta name="apple-mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+      </head>
       <body className="min-h-screen flex flex-col font-sans antialiased selection:bg-primary/30">
         <Providers>
           <a href="#main-content" className="skip-link">Skip to content</a>

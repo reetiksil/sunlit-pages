@@ -162,7 +162,10 @@
   .icon-btn-reader:hover { background: color-mix(in srgb, var(--reader-text) 8%, transparent); }
   .reader-icon-btn {
     display: inline-flex; align-items: center; justify-content: center;
-    width: 2.5rem; height: 2.5rem; border-radius: 999px; transition: background-color .2s, transform .18s;
+    width: 2rem; height: 2rem; border-radius: 999px; transition: background-color .2s, transform .18s;
+  }
+  @media (min-width: 640px) {
+    .reader-icon-btn { width: 2.5rem; height: 2.5rem; }
   }
   .reader-icon-btn:hover { background: rgba(0,0,0,.07); }
   .reader-icon-btn:active { transform: scale(.94); }

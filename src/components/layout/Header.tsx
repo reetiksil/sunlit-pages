@@ -245,7 +245,7 @@ export function Header() {
         </nav>
 
         <div className="flex items-center gap-2 shrink-0">
-          <div ref={searchRef} className="relative hidden w-44 sm:block xl:w-56">
+          <div ref={searchRef} className="relative hidden w-44 md:block xl:w-56">
             <label htmlFor="site-search" className="sr-only">Search books</label>
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-muted" aria-hidden />
             <input
@@ -278,7 +278,7 @@ export function Header() {
 
           <ThemeToggle />
 
-          <div className="hidden items-center gap-2 sm:flex">
+          <div className="hidden items-center gap-2 md:flex">
             {!mounted || status === "loading" ? (
               <span className="h-10 w-24" aria-hidden />
             ) : user ? (
@@ -360,7 +360,7 @@ export function Header() {
           className="menu-in border-t border-border bg-bg/95 backdrop-blur-md lg:hidden"
         >
           <nav aria-label="Mobile" className="mx-auto flex max-w-7xl flex-col gap-1 px-4 py-4">
-            <div className="relative mb-2 sm:hidden">
+            <div className="relative mb-2 md:hidden">
               <label htmlFor="m-search" className="sr-only">Search books</label>
               <input id="m-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && submitSearch()} placeholder="Search title or author" className="input rounded-full" />
@@ -382,24 +382,30 @@ export function Header() {
             <div className="my-1 border-t border-border/60 pt-1">
               {renderSecondaryMenuItems()}
             </div>
-            <div className="mt-2 flex flex-col gap-2 border-t border-border pt-3 sm:hidden">
+            <div className="mt-2 flex flex-col gap-2.5 border-t border-border pt-3 md:hidden">
               {user ? (
                 <>
-                  <div className="flex gap-2">
-                    <Link href="/profile" onClick={() => setMenuOpen(false)} className="btn btn-ghost flex-1 text-xs">
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <Link href="/profile" onClick={() => setMenuOpen(false)} className="btn btn-ghost w-full text-xs">
                       <UserIcon className="h-3.5 w-3.5" aria-hidden /> Profile
                     </Link>
-                    <Link href="/profile?tab=notifications" onClick={() => setMenuOpen(false)} className="btn btn-ghost flex-1 text-xs">
+                    <Link href="/profile?tab=notifications" onClick={() => setMenuOpen(false)} className="btn btn-ghost w-full text-xs">
                       <Bell className="h-3.5 w-3.5" aria-hidden /> Alerts {unreadNotifs > 0 ? `(${unreadNotifs})` : ""}
                     </Link>
                   </div>
-                  <button type="button" onClick={signOut} className="btn btn-ghost flex-1"><LogOut className="h-4 w-4" aria-hidden /> Sign out ({user.name.split(" ")[0]})</button>
+                  <button type="button" onClick={signOut} className="btn btn-ghost w-full">
+                    <LogOut className="h-4 w-4" aria-hidden /> Sign out ({user.name.split(" ")[0]})
+                  </button>
                 </>
               ) : (
-                <>
-                  <Link href="/login" onClick={() => setMenuOpen(false)} className="btn btn-ghost flex-1">Sign in</Link>
-                  <Link href="/register" onClick={() => setMenuOpen(false)} className="btn btn-primary flex-1">Join</Link>
-                </>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <Link href="/login" onClick={() => setMenuOpen(false)} className="btn btn-ghost w-full">
+                    Sign in
+                  </Link>
+                  <Link href="/register" onClick={() => setMenuOpen(false)} className="btn btn-primary w-full">
+                    Join
+                  </Link>
+                </div>
               )}
             </div>
           </nav>
