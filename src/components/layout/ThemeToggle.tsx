@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useTheme } from "next-themes";
 import { Sun, Moon } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -18,13 +19,21 @@ export function ThemeToggle() {
   const [mounted, setMounted] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const activeTransitionRef = useRef<ViewTransitionLike | null>(null);
+  const activeAnimRef = useRef<Animation | null>(null);
   const lastToggleAtRef = useRef(0);
 
-  useEffect(() => setMounted(true), []);
+  useEffect(() => {
+    setMounted(true);
+    return () => {
+      activeAnimRef.current?.cancel();
+      activeTransitionRef.current?.skipTransition?.();
+      document.documentElement.classList.remove("theme-vt-active");
+    };
+  }, []);
 
   const toggleTheme = (e: React.MouseEvent<HTMLButtonElement>) => {
     const now = Date.now();
-    const isRapid = now - lastToggleAtRef.current < 450;
+    const isRapid = now - lastToggleAtRef.current < 380;
     lastToggleAtRef.current = now;
 
     const nextTheme = resolvedTheme === "dark" ? "light" : "dark";
@@ -40,17 +49,16 @@ export function ThemeToggle() {
       startViewTransition?: (cb: () => void) => ViewTransitionLike;
     };
 
-    const isMobileOrTouch =
-      window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 768;
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     if (
-      isMobileOrTouch ||
       isRapid ||
       activeTransitionRef.current ||
       !doc.startViewTransition ||
       reducedMotion
     ) {
+      activeAnimRef.current?.cancel();
+      activeAnimRef.current = null;
       if (activeTransitionRef.current) {
         activeTransitionRef.current.skipTransition?.();
         activeTransitionRef.current = null;
@@ -60,20 +68,24 @@ export function ThemeToggle() {
       return;
     }
 
-    const x = e.clientX || window.innerWidth / 2;
-    const y = e.clientY || 0;
-    const endRadius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX || rect.left + rect.width / 2;
+    const y = e.clientY || rect.top + rect.height / 2;
+    const endRadius =
+      Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y)) + 20;
 
     document.documentElement.classList.add("theme-vt-active");
     const transition = doc.startViewTransition(() => {
-      apply();
+      flushSync(() => {
+        apply();
+      });
     });
     activeTransitionRef.current = transition;
 
     transition.ready
       .then(() => {
         if (activeTransitionRef.current !== transition) return;
-        document.documentElement.animate(
+        activeAnimRef.current = document.documentElement.animate(
           {
             clipPath: [
               `circle(0px at ${x}px ${y}px)`,
@@ -94,6 +106,7 @@ export function ThemeToggle() {
       .finally(() => {
         if (activeTransitionRef.current === transition) {
           activeTransitionRef.current = null;
+          activeAnimRef.current = null;
         }
         document.documentElement.classList.remove("theme-vt-active");
       });
