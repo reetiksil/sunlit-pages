@@ -1,4 +1,4 @@
-import type { Metadata, Viewport } from "next";
+import type { Metadata } from "next";
 import {
   Fraunces,
   DM_Sans,
@@ -42,13 +42,6 @@ export const metadata: Metadata = {
     icon: "/icon.svg",
     shortcut: "/icon.svg",
   },
-};
-
-export const viewport: Viewport = {
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#FFF9EF" },
-    { media: "(prefers-color-scheme: dark)", color: "#141B2D" },
-  ],
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

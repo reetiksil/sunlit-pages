@@ -8,7 +8,7 @@ export default function RootTemplate({ children }: { children: React.ReactNode }
   const isReader = pathname.includes("/chapter/");
 
   return (
-    <div key={pathname} className={isReader ? "route-fade-in" : "route-slide-in"}>
+    <div className={isReader ? "route-fade-in" : "route-slide-in"}>
       {children}
     </div>
   );

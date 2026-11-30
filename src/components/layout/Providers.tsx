@@ -37,11 +37,8 @@ function ThemeChromeSync() {
 
     document.documentElement.style.colorScheme = isDarkColor ? "dark" : "light";
 
-    let meta = document.querySelector('meta[name="theme-color"][data-sunlit-theme="true"]');
+    let meta = document.head.querySelector('meta[name="theme-color"][data-sunlit-theme="true"]');
     if (!meta) {
-      document
-        .querySelectorAll('meta[name="theme-color"]')
-        .forEach((m) => m.remove());
       meta = document.createElement("meta");
       meta.setAttribute("name", "theme-color");
       meta.setAttribute("data-sunlit-theme", "true");

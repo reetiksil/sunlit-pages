@@ -252,11 +252,13 @@ export function AmbientBackground() {
 
             {/* Dragon Wings with subtle flapping motion */}
             <motion.path
+              initial={{ d: "M 110 55 C 100 20 135 5 155 0 C 145 25 175 25 185 10 C 170 35 195 38 190 60 C 150 50 125 52 110 55 Z" }}
+              d="M 110 55 C 100 20 135 5 155 0 C 145 25 175 25 185 10 C 170 35 195 38 190 60 C 150 50 125 52 110 55 Z"
               animate={animateAllowed ? { d: [
                 "M 110 55 C 100 20 135 5 155 0 C 145 25 175 25 185 10 C 170 35 195 38 190 60 C 150 50 125 52 110 55 Z",
                 "M 110 55 C 95 35 125 25 145 20 C 135 40 165 42 175 30 C 160 50 185 52 180 65 C 145 56 122 55 110 55 Z",
                 "M 110 55 C 100 20 135 5 155 0 C 145 25 175 25 185 10 C 170 35 195 38 190 60 C 150 50 125 52 110 55 Z",
-              ] } : undefined}
+              ] } : false}
               transition={{ duration: 4.5, repeat: Infinity, ease: "easeInOut" }}
               fill={silhouetteColor}
             />
@@ -343,13 +345,15 @@ export function AmbientBackground() {
 
             {/* Flapping Griffin Wings */}
             <motion.path
+              initial={{ d: "M 130 52 C 120 18 100 0 75 2 C 85 22 70 28 55 25 C 72 38 65 48 60 62 C 85 58 110 55 130 52 Z" }}
+              d="M 130 52 C 120 18 100 0 75 2 C 85 22 70 28 55 25 C 72 38 65 48 60 62 C 85 58 110 55 130 52 Z"
               animate={animateAllowed ? {
                 d: [
                   "M 130 52 C 120 18 100 0 75 2 C 85 22 70 28 55 25 C 72 38 65 48 60 62 C 85 58 110 55 130 52 Z",
                   "M 130 52 C 122 30 108 18 88 18 C 94 32 82 36 70 35 C 84 44 78 52 72 62 C 92 58 112 55 130 52 Z",
                   "M 130 52 C 120 18 100 0 75 2 C 85 22 70 28 55 25 C 72 38 65 48 60 62 C 85 58 110 55 130 52 Z",
                 ]
-              } : undefined}
+              } : false}
               transition={{ duration: 3.8, repeat: Infinity, ease: "easeInOut" }}
               fill={griffinColor}
             />
